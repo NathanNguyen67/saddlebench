@@ -16,7 +16,7 @@ from saddlebench.reference import array_cache
 
 REPO = "traingletrain/saddlebench-uma"
 REVISION = "acdac15b98282a9137a76c060913fcc0ce08462b"   # the published Nitro (uma-s-1p2p1) release
-REVISION_1P2 = "527608ee2829c192416b3f6e581c42171a37d637"   # uma-s-1p2 reference, branch uma-s-1p2 (2026-12-02)
+REVISION_1P2 = "04776ed77178e6d192dab6ef3d0aaa3242e6cda5"   # uma-s-1p2 reference, branch uma-s-1p2 (2026-12-02 afternoon: collapsed saddles excluded again)
 CONFIDENCE_TAIL = 200
 # Reference answer keys. uma-s-1p2 (default): the Nitro campaign's saddles reconverged on uma-s-1p2, pinned to its HF
 # commit; SADDLEBENCH_UMA_DIR reads a local export directory instead.

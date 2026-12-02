@@ -5,7 +5,7 @@ Score saddle-search trajectories against a published answer key on CPU with ASE,
 ## Install and run
 
 ```sh
-git clone --branch uma-20261119 --single-branch https://github.com/NathanNguyen67/saddlebench.git
+git clone --branch uma-1p2-20261201 --single-branch https://github.com/NathanNguyen67/saddlebench.git
 cd saddlebench
 python3.11 -m venv .venv
 . .venv/bin/activate
@@ -30,7 +30,7 @@ Measured on a 16-core LS6 node with the cache on local disk (Nov 21, 2026): the 
 
 Every command takes `--reference uma-s-1p2` (default) or `--reference nitro`, or the environment variable `SADDLEBENCH_REFERENCE`.
 
-- **uma-s-1p2** is the answer key on `uma-s-1p2`: the Nitro campaign's saddles reconverged on that model, published on the `uma-s-1p2` branch of the Hugging Face dataset and pinned to commit `527608ee2829c192416b3f6e581c42171a37d637`. `SADDLEBENCH_UMA_DIR` reads a local copy of an export instead. Seeds marked `seed_status = under_revision` in `cases.csv` will be replaced by rebuilt seeds in a later release; they are scored like every other seed. The `baseline` command scores the same Sella and TS-BFGS dimer attempts, using each attempt's saddle reconverged on `uma-s-1p2`. Search times and force-call counts are the Nitro campaign's. There are no SaddleMotif rows, and the baseline covers the 28 benchmark seeds that are in this reference.
+- **uma-s-1p2** is the answer key on `uma-s-1p2`: the Nitro campaign's saddles reconverged on that model, published on the `uma-s-1p2` branch of the Hugging Face dataset and pinned to commit `04776ed77178e6d192dab6ef3d0aaa3242e6cda5`. `SADDLEBENCH_UMA_DIR` reads a local copy of an export instead. Seeds marked `seed_status = under_revision` in `cases.csv` will be replaced by rebuilt seeds in a later release; they are scored like every other seed. The `baseline` command scores the same Sella and TS-BFGS dimer attempts, using each attempt's saddle reconverged on `uma-s-1p2`. Search times and force-call counts are the Nitro campaign's. There are no SaddleMotif rows, and the baseline covers the 28 benchmark seeds that are in this reference.
 - **nitro** is the published release on `uma-s-1p2p1` (Hugging Face revision `acdac15`), described below.
 
 Every result records which reference it was scored against and the reference manifest checksum. In `score --dataset`, a case with reference saddles but no submission file scores as nothing found, with a warning. A case without eligible reference saddles needs no file.

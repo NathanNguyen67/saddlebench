@@ -8,15 +8,15 @@ independently evaluated method.
 ## uma-s-1p2 reference (default)
 
 [`baseline_uma_s_1p2.csv`](baseline_uma_s_1p2.csv), 56 structure–method rows, scored against Hugging Face commit
-`527608ee2829c192416b3f6e581c42171a37d637` (branch `uma-s-1p2`). Each converged attempt is scored with its saddle
+`04776ed77178e6d192dab6ef3d0aaa3242e6cda5` (branch `uma-s-1p2`). Each converged attempt is scored with its saddle
 reconverged on `uma-s-1p2`; 337 converged attempts whose saddle did not reconverge stay in the convergence
 and cost totals without a scored geometry. Search outcomes, force calls and times are the Nitro campaign's.
-27 aligned-slide groups are excluded, leaving 881 eligible groups per method.
+26 aligned-slide groups are excluded, leaving 845 eligible groups per method.
 
 | Method | Attempts | Converged | Reconverged frames scored | Groups found at 0.20 Å |
 | --- | ---: | ---: | ---: | ---: |
-| `sella_prfo_diag4_abs01` | 14,000 | 12,798 | 12,646 | 442 of 881 |
-| `tsbfgs_dimer_rot4_frot01_r23_allprobes` | 14,000 | 13,486 | 13,301 | 447 of 881 |
+| `sella_prfo_diag4_abs01` | 14,000 | 12,798 | 12,646 | 423 of 845 |
+| `tsbfgs_dimer_rot4_frot01_r23_allprobes` | 14,000 | 13,486 | 13,301 | 429 of 845 |
 
 ## Nitro reference (`--reference nitro`)
 
