@@ -161,8 +161,9 @@ def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
         found = row[f"reference_groups_found_{threshold:.2f}_A"]
         fields.append(cell(f"{found}/{eligible} ({found / eligible:.1%})" if eligible else None, numeric=True))
     fields.append(cell(row["outside_reference_predictions"], numeric=True))
-    cost = row.get("total_benchmark_work_s")
-    fields.append(cell(f"{cost / 3600:,.2f} h" if cost is not None else "N/A", numeric=True))
+    calls = row.get("known_physical_pes_calls")
+    missing = row.get("missing_physical_pes_calls")
+    fields.append(cell(f"{int(calls):,}" if calls not in (None, "") and not missing else "N/A", numeric=True))
     return f'<tr data-dataset="{escape(row["dataset"])}">{"".join(fields)}</tr>'
 
 
@@ -189,8 +190,9 @@ def coverage_values(rows, cutoff, *, rate):
 
 def method_summary(rows, options, selected, labels=METHOD_LABELS):
     tables = []
-    base_headers = ["Method", "Structures", "Reference hits at 0.20 Å", "Total search work"]
-    for rate, title in ((True, "Rate coverage"), (False, "Unweighted group coverage")):
+    base_headers = ["Method", "Structures", "Reference saddles found (0.20 Å)", "Force calls"]
+    for rate, title in ((False, "Coverage: every reference saddle counts once"),
+                        (True, "Rate-weighted coverage")):
         headers = "".join(f'<th scope="col">{label}</th>' for label in
                           base_headers + [f"{cutoff:.2f} Å" for cutoff in THRESHOLDS])
         table = [f'<h2>{title}</h2><div class="scroll"><table><thead><tr>{headers}</tr></thead><tbody>']
@@ -207,13 +209,15 @@ def method_summary(rows, options, selected, labels=METHOD_LABELS):
             ))
             for method in ordered:
                 group = per_method[method]
+                if not group:
+                    continue      # a method without results for this selection (e.g. motif rows) is not shown
                 hits = sum(row["reference_groups_found_0.20_A"] for row in group)
                 eligible = sum(row["eligible_reference_groups"] for row in group)
-                times = [row["total_benchmark_work_s"] for row in group]
-                hours = sum(times) / 3600 if times and None not in times else None
+                calls = [row.get("known_physical_pes_calls") for row in group]
+                complete = all(c not in (None, "") for c in calls) and not any(row.get("missing_physical_pes_calls") for row in group)
                 fields = [cell(labels[method]), cell(len(group), numeric=True),
-                          cell(f"{hits}/{eligible}" if group else "No results"),
-                          cell(f"{hours:,.2f} h" if hours is not None else "N/A", numeric=True)]
+                          cell(f"{hits} of {eligible}"),
+                          cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True)]
                 for cutoff in THRESHOLDS:
                     equal, pooled = coverage_values(group, cutoff, rate=rate)
                     fields.append(cell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", numeric=True))
@@ -222,10 +226,12 @@ def method_summary(rows, options, selected, labels=METHOD_LABELS):
         table.append("</tbody></table></div>")
         tables.append("".join(table))
     return f"""<section aria-label="Overall benchmark">
-<p>Each coverage cell shows <strong>equal weight per structure / pooled across structures</strong>.</p>
-<p class="muted">Rate coverage uses exp(−barrier / k<sub>B</sub>T) at {TEMPERATURE_K} K with a common prefactor.
-Unweighted coverage gives every eligible saddle group equal weight within its structure.
-Compare rows on the same structures. Motif rows require additional proposals.</p>
+<p><strong>Coverage</strong> is the fraction of reference saddles found: a reference saddle is found when a predicted
+frame lies within the matching tolerance (0.20, 0.10 or 0.05 Å core-drift maximum deviation) of it. Each cell shows
+<strong>equal weight per structure / pooled across structures</strong>.</p>
+<p class="muted">Rate-weighted coverage weights each reference saddle by exp(−barrier / k<sub>B</sub>T) at
+{TEMPERATURE_K} K, so the lowest barriers dominate. Force calls are physical energy and force evaluations summed over
+all attempts, including unsuccessful ones. Compare rows on the same structures.</p>
 {''.join(tables)}
 </section>"""
 
@@ -335,7 +341,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
         else ["Dataset", "Case", "Structure"]
     )
     headers += ["Predictions compared", *[f"Found at {t:.2f} Å" for t in THRESHOLDS], "Unmatched frames"]
-    headers += ["Search work"]
+    headers += ["Force calls"]
     result_headers = "".join(f'<th scope="col">{name}</th>' for name in headers)
     pages, missed_link = {}, ""
     if matched:

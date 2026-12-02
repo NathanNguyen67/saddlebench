@@ -7,10 +7,10 @@ from saddlebench.scoring.uma import THRESHOLDS
 
 TEMPERATURE_K = 423
 METHOD_LABELS = {
-    "sella_prfo_diag4_abs01": "Sella PRFO m24 0.1 Torque",
-    "tsbfgs_dimer_rot4_frot01_r23_allprobes": "TSBFGS dimer",
+    "sella_prfo_diag4_abs01": "Sella PRFO",
+    "tsbfgs_dimer_rot4_frot01_r23_allprobes": "TS-BFGS dimer",
     "sella_motif_augmented": "Sella motif augmented",
-    "tsbfgs_dimer_motif_augmented": "TSBFGS dimer motif augmented",
+    "tsbfgs_dimer_motif_augmented": "TS-BFGS dimer motif augmented",
 }
 AUGMENTED = {
     "sella_prfo_diag4_abs01": "sella_motif_augmented",
