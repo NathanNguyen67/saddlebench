@@ -7,9 +7,9 @@ import sys
 
 from ase.io import iread
 
-from saddlebench.reference.uma import REVISION, UmaDataset, confidence_sources
+from saddlebench.reference.uma import UmaDataset, confidence_sources
 from saddlebench.scoring.uma import UmaScoring, geometry
-from saddlebench.uma_catalog import add_dataset_argument, check_dataset, select_cases
+from saddlebench.uma_catalog import add_dataset_argument, add_reference_argument, check_dataset, select_cases
 from saddlebench.uma_metrics import METHOD_LABELS, rate_totals
 from saddlebench.uma_scoreboard import write_scoreboard
 
@@ -37,13 +37,13 @@ def write_report(args, scoring, rows, matched, dataset):
 
 
 def score_case(scoring, seed, scorer, path, *, group_outside):
+    """path None: no submission file for this seed; it scores as zero predictions (nothing found)."""
     mid, parent = seed["minimum_id"], seed["parent_id"]
-    report = scorer.score(
-        (geometry(atoms, arrays=True) for atoms in iread(path, index=":")),
-        group_outside=group_outside,
-    )
+    predictions = (geometry(atoms, arrays=True) for atoms in iread(path, index=":")) if path is not None else ()
+    report = scorer.score(predictions, group_outside=group_outside)
     report.update(
-        hf_revision=REVISION, case_id=seed["case_id"], minimum_id=mid, parent_id=parent,
+        **scoring.dataset.provenance(), submission_file_missing=path is None,
+        case_id=seed["case_id"], minimum_id=mid, parent_id=parent,
         dataset=scoring.datasets[parent], seed_confident=bool(confidence_sources(seed)),
         excluded_aligned_groups=scoring.aligned_counts[mid], confidence_sources=confidence_sources(seed),
     )
@@ -54,14 +54,27 @@ def score_case(scoring, seed, scorer, path, *, group_outside):
 def score_dataset(parser, scoring, args):
     check_dataset(parser, scoring, args.dataset)
     seeds = select_cases(scoring, args.dataset)
-    paths = {}
+    paths, missing, skipped = {}, [], []
     for seed in seeds:
         case = seed["case_id"]
         options = [args.submission_dir / (case + ext) for ext in (".traj", ".extxyz")]
         present = [p for p in options if p.is_file()]
-        if len(present) != 1:
-            parser.error(f"provide exactly one trajectory for {case} in {args.submission_dir}")
-        paths[case] = present[0]
+        if len(present) > 1:
+            parser.error(f"provide one trajectory for {case} in {args.submission_dir}, not both .traj and .extxyz")
+        if present:
+            paths[case] = present[0]
+        elif scoring.references[seed["minimum_id"]]:
+            paths[case] = None              # scored as nothing found, so leaving out hard cases cannot raise the score
+            missing.append(case)
+        else:
+            skipped.append(case)            # no eligible reference saddle: nothing to find, no file needed
+    if missing:
+        print(f"warning: no submission file for {len(missing)} case(s) with reference saddles; scored as nothing "
+              f"found: {' '.join(missing)}", file=sys.stderr)
+    if skipped:
+        print(f"note: {len(skipped)} case(s) without eligible reference saddles left out: {' '.join(skipped)}",
+              file=sys.stderr)
+    seeds = [seed for seed in seeds if seed["case_id"] in paths]
     by_parent = {}
     for seed in seeds:
         by_parent.setdefault(seed["parent_id"], []).append(seed)
@@ -95,6 +108,7 @@ def case_result_row(report):
     row = {key: report[key] for key in (
         "case_id", "dataset", "parent_id", "predictions_scored", "eligible_reference_groups",
         "excluded_aligned_groups", "outside_reference_predictions", "outside_reference_groups",
+        "submission_file_missing", "reference", "reference_manifest_sha256",
     )}
     for threshold, count in report["matched_reference_groups"].items():
         row[f"reference_groups_found_{threshold}_A"] = count
@@ -127,6 +141,7 @@ def main(argv):
                         help="Leave the published Sella, TS-BFGS dimer and motif-augmented rows out of the HTML")
     parser.add_argument("--workers", type=int, default=1, help="Parallel processes for the baseline comparison")
     parser.add_argument("--explorer-dir", type=Path, help=argparse.SUPPRESS)  # local explorer payloads (testing)
+    add_reference_argument(parser)
     args = parser.parse_args(argv)
     if args.html and (args.html.exists() or args.output and args.html.resolve() == args.output.resolve()):
         parser.error("--html must be a new path distinct from --output")
@@ -134,7 +149,7 @@ def main(argv):
         parser.error("use --case-id with --submission or --dataset with --submission-dir")
     if args.dataset and (args.elapsed_seconds is not None or args.physical_pes_calls is not None):
         parser.error("search totals apply to one case")
-    dataset = UmaDataset(args.cache_dir)
+    dataset = UmaDataset(args.cache_dir, args.reference)
     if args.confident_only and args.include_unconfident:
         parser.error("--confident-only and --include-unconfident cannot be combined")
     scoring = UmaScoring(dataset, include_unconfident=args.include_unconfident)

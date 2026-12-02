@@ -6,7 +6,7 @@ import sys
 
 from ase.io import write
 
-from saddlebench.reference.uma import UmaDataset, confidence_sources
+from saddlebench.reference.uma import DEFAULT_REFERENCE, REFERENCES, UmaDataset, confidence_sources
 from saddlebench.scoring.uma import UmaScoring
 
 
@@ -27,6 +27,12 @@ def add_dataset_argument(parser, *, required=False, default=None):
     ))
 
 
+def add_reference_argument(parser):
+    parser.add_argument("--reference", choices=sorted(REFERENCES), default=None, help=(
+        f"Answer key to score against (default {DEFAULT_REFERENCE}, or $SADDLEBENCH_REFERENCE). "
+        "nitro is the published uma-s-1p2p1 release"))
+
+
 def check_dataset(parser, scoring, label):
     if label is not None and label not in set(scoring.datasets.values()) | {"literature", "all"}:
         parser.error(f"unknown dataset {label!r}; run saddlebench cases to see dataset names")
@@ -37,8 +43,9 @@ def main_cases(argv):
     add_dataset_argument(parser)
     parser.add_argument("--all-seeds", action="store_true", help="Include seeds below the confidence threshold")
     parser.add_argument("--cache-dir", type=Path)
+    add_reference_argument(parser)
     args = parser.parse_args(argv)
-    scoring = UmaScoring(UmaDataset(args.cache_dir))
+    scoring = UmaScoring(UmaDataset(args.cache_dir, args.reference))
     check_dataset(parser, scoring, args.dataset)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("case_id", "dataset", "parent_id", "eligible_reference_groups", "confidence_sources"))
@@ -61,10 +68,11 @@ def main_seed(argv):
     parser.add_argument("--cache-dir", type=Path)
     parser.add_argument("--include-unconfident", action="store_true",
                         help="Include published seeds below confidence with --dataset")
+    add_reference_argument(parser)
     args = parser.parse_args(argv)
     if bool(args.case_id) != bool(args.output):
         parser.error("use --case-id with --output or --dataset with --output-dir")
-    dataset = UmaDataset(args.cache_dir)
+    dataset = UmaDataset(args.cache_dir, args.reference)
     if args.case_id:
         if args.case_id not in dataset.cases:
             parser.error(f"unknown UMA case {args.case_id!r}")

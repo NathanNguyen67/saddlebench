@@ -1,12 +1,38 @@
 # Confident literature benchmark
 
-The bundled attempt table covers 36 seeds. Twenty-eight qualify through an actual tail of at least 200 repeats or a mean shuffled tail of at least 200. Each contributes 500 attempts per method. Fifty-one aligned-slide reference groups are excluded from this cohort, leaving 1,265 eligible groups per method.
+The two baseline methods ran 500 random-start attempts each on 36 seeds (`bench_20261118`). Twenty-eight of those seeds
+qualify through an actual tail of at least 200 repeats or a mean shuffled tail of at least 200, and the same 28 are in
+both references below. These attempts helped build the answer key, so their recall can be optimistic for an
+independently evaluated method.
 
-| Method | Attempts | Converged | Public representative frames scored | Public groups found at 0.20 Å | Exact Search groups found at 0.20 Å |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `sella_prfo_diag4_abs01` | 14,000 | 12,798 | 11,352 | 589 | 591 |
-| `tsbfgs_dimer_rot4_frot01_r23_allprobes` | 14,000 | 13,486 | 11,528 | 548 | 557 |
+## uma-s-1p2 reference (default)
 
-The [public results CSV](baseline.csv) has 56 structure–method rows. The public run uses the representative geometry linked by the export and keeps the 3,404 converged attempts without a public representative in convergence and cost totals. With the optional exact Search geometry ZIP, all 26,284 converged frames can be scored. Both runs use the same confident reference and aligned-slide exclusions. The CSV identifies the prediction geometry source.
+[`baseline_uma_s_1p2.csv`](baseline_uma_s_1p2.csv), 56 structure–method rows, scored against Hugging Face commit
+`527608ee2829c192416b3f6e581c42171a37d637` (branch `uma-s-1p2`). Each converged attempt is scored with its saddle
+reconverged on `uma-s-1p2`; 337 converged attempts whose saddle did not reconverge stay in the convergence
+and cost totals without a scored geometry. Search outcomes, force calls and times are the Nitro campaign's.
+27 aligned-slide groups are excluded, leaving 881 eligible groups per method.
 
-The data come from the pinned UMA revision `acdac15b98282a9137a76c060913fcc0ce08462b`. See the [README](../../README.md) for the public commands, dataset selection, and instructions for scoring the ZIP. These attempts helped build the answer key, so their recall can be optimistic for an independently evaluated method.
+| Method | Attempts | Converged | Reconverged frames scored | Groups found at 0.20 Å |
+| --- | ---: | ---: | ---: | ---: |
+| `sella_prfo_diag4_abs01` | 14,000 | 12,798 | 12,646 | 442 of 881 |
+| `tsbfgs_dimer_rot4_frot01_r23_allprobes` | 14,000 | 13,486 | 13,301 | 447 of 881 |
+
+## Nitro reference (`--reference nitro`)
+
+[`baseline.csv`](baseline.csv), 56 structure–method rows, scored against the pinned Nitro (`uma-s-1p2p1`) revision
+`acdac15b98282a9137a76c060913fcc0ce08462b` with the bundled attempt table and the public group representatives. The
+3,404 converged attempts without a public representative stay in convergence and cost totals.
+60 aligned-slide groups are excluded, leaving 1,256 eligible groups per method. Regenerated on 2026-12-02 with the
+current scorer (credit for every match, current aligned-slide rule); the earlier file predated those changes.
+
+| Method | Attempts | Converged | Public representative frames scored | Groups found at 0.20 Å |
+| --- | ---: | ---: | ---: | ---: |
+| `sella_prfo_diag4_abs01` | 14,000 | 12,798 | 11,352 | 650 of 1,256 |
+| `tsbfgs_dimer_rot4_frot01_r23_allprobes` | 14,000 | 13,486 | 11,528 | 612 of 1,256 |
+
+With the optional exact Search geometry ZIP, all 26,284 converged frames can be scored on the Nitro reference; that
+run was not repeated with the current scorer. `AGGREGATES.csv` (rate-weighted and motif-augmented rows) was also not
+regenerated and still reflects the earlier scorer and the Nitro reference.
+
+See the [README](../../README.md) for the public commands, dataset selection, and instructions for scoring the ZIP.

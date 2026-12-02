@@ -24,7 +24,7 @@ from huggingface_hub.constants import HF_HUB_CACHE
 from saddlebench.reference.uma import REVISION, BenchmarkSearchFrames, UmaDataset
 from saddlebench.reference.uma_motif import default_motif_dir
 from saddlebench.scoring.uma import GEOMETRY_COLUMNS, UmaScoring, geometry
-from saddlebench.uma_catalog import add_dataset_argument, check_dataset, select_cases
+from saddlebench.uma_catalog import add_dataset_argument, add_reference_argument, check_dataset, select_cases
 from saddlebench.uma_metrics import AUGMENTED, first_hit_events, rate_totals
 from saddlebench.uma_scoreboard import write_scoreboard
 
@@ -33,11 +33,25 @@ MOTIF_CHUNK = 8000  # proposal frames per parallel nearest-match task
 METHODS = ("sella_prfo_diag4_abs01", "tsbfgs_dimer_rot4_frot01_r23_allprobes")
 
 
+RECONVERGED = "uma_s_1p2_reconverged"
+
+
 def load_attempts(dataset, path=None):
+    """The baseline attempt table. Nitro: the published campaign attempts. uma-s-1p2: the same attempts (Nitro Search
+    outcomes, costs and times) with geometry pointers to each attempt's saddle reconverged on uma-s-1p2
+    (baseline_attempts.parquet in the export; a pointer is null when that saddle did not reconverge)."""
     if path is None:
-        return dataset.table("attempts", filters=[("benchmark_cohort", "=", COHORT)])
+        if dataset.reference == "nitro":
+            return dataset.table("attempts", filters=[("benchmark_cohort", "=", COHORT)])
+        if not dataset.has("baseline_attempts.parquet"):
+            raise ValueError(f"the {dataset.reference} export has no baseline_attempts table")
+        return dataset.table("baseline_attempts")
     with path.open("rb") as handle:
-        return pq.read_table(handle)
+        table = pq.read_table(handle)
+    if dataset.reference != "nitro" and "geometry_path" not in table.column_names:
+        raise ValueError(f"{path} is the Nitro attempt table; omit --attempts for the {dataset.reference} baseline "
+                         "or use --reference nitro")
+    return table
 
 
 def motif_generation_times(directory):
@@ -70,11 +84,16 @@ def summarize(scoring, attempts, search=None, workers=1, *, group_outside=True,
     """seeds optionally restricts scoring to these minimum IDs (the cohort is still validated in full)."""
     rows = attempts.to_pylist()
     groups = Counter((row["minimum_id"], row["method_id"]) for row in rows)
-    if (len(rows) != 36000 or len({row["seq"] for row in rows}) != 36000
-            or {row["benchmark_cohort"] for row in rows} != {COHORT}
-            or set(groups.values()) != {500} or set(m for _, m in groups) != set(METHODS)
-            or len({mid for mid, _ in groups}) != 36):
-        raise ValueError("Expected 36 unique seeds with 500 attempts for each of the two baseline methods")
+    if scoring.dataset.reference == "nitro":
+        if (len(rows) != 36000 or len({row["seq"] for row in rows}) != 36000
+                or {row["benchmark_cohort"] for row in rows} != {COHORT}
+                or set(groups.values()) != {500} or set(m for _, m in groups) != set(METHODS)
+                or len({mid for mid, _ in groups}) != 36):
+            raise ValueError("Expected 36 unique seeds with 500 attempts for each of the two baseline methods")
+    elif (len({row["seq"] for row in rows}) != len(rows) or {row["benchmark_cohort"] for row in rows} != {COHORT}
+          or set(groups.values()) != {500} or set(m for _, m in groups) != set(METHODS)
+          or not {mid for mid, _ in groups} <= set(scoring.seeds)):
+        raise ValueError("Expected 500 attempts per baseline method for seeds of this reference")
     selected = {seed['minimum_id'] for seed in select_cases(scoring, dataset)}
     if seeds is not None:
         selected &= set(seeds)
@@ -170,6 +189,12 @@ def predictions_for_structure(parent, submissions, scoring, search, archive):
         return frames, "exact_search"
 
     attempts = [row for rows in submissions.values() for row in rows if row["converged"]]
+    if attempts and "geometry_path" in attempts[0]:
+        # uma-s-1p2: each attempt's Nitro saddle reconverged on uma-s-1p2 (no pointer: it did not reconverge)
+        records = {row["saddle_id"]: row for row in attempts if row["geometry_path"] is not None}
+        reconverged = {sid: geometry(atoms, arrays=True) for sid, atoms in scoring.dataset.frames(records)}
+        return {row["seq"]: reconverged[row["saddle_id"]] for row in attempts
+                if row["saddle_id"] in reconverged}, RECONVERGED
     ids = {row["saddle_id"] for row in attempts}
     records = {
         row["saddle_id"]: row
@@ -303,13 +328,20 @@ def main(argv):
     motif.add_argument("--motif-dir", type=Path, help="Override published proposals with METHOD_ID/CASE_ID.traj files")
     motif.add_argument("--no-motif", action="store_true", help="Score only the two original methods")
     parser.add_argument("--explorer-dir", type=Path, help=argparse.SUPPRESS)  # local explorer payloads (testing)
+    add_reference_argument(parser)
     args = parser.parse_args(argv)
     if args.html and (args.html.exists() or args.html.resolve() == args.output.resolve()):
         parser.error("--html must be a new path distinct from --output")
     if args.workers < 1:
         parser.error("--workers must be positive")
     start = perf_counter()
-    dataset = UmaDataset(args.cache_dir)
+    dataset = UmaDataset(args.cache_dir, args.reference)
+    if dataset.reference != "nitro":
+        # The exact Search frames and SaddleMotif proposals are Nitro geometries; on uma-s-1p2 the baseline scores
+        # the reconverged saddles of the same attempts, and has no motif rows.
+        if args.geometry_zip or args.search_geometry_dir or args.motif_dir:
+            parser.error(f"--geometry-zip, --search-geometry-dir and --motif-dir are Nitro inputs; use --reference nitro")
+        args.no_motif = True
     scoring = UmaScoring(dataset, include_unconfident=args.include_unconfident)
     check_dataset(parser, scoring, args.dataset)
     if args.motif_dir and not args.motif_dir.is_dir():
@@ -352,7 +384,8 @@ def main(argv):
             continue
         for column in ("attempts", "converged", "predictions_scored", "converged_without_exported_geometry"):
             total[column] += row[column]
-    print(f"UMA {REVISION}, {args.dataset}, {results[0]['geometry_source']}: {dict(total)}, "
+    p = dataset.provenance()
+    print(f"UMA {p['reference']} ({p['reference_source']}), {args.dataset}, {results[0]['geometry_source']}: {dict(total)}, "
           f"{len(results)} structure-method rows; "
           f"scorer elapsed time {perf_counter() - start:.2f} s; {args.output}")
     return 0
@@ -375,10 +408,14 @@ def default_comparison(scoring, mids, *, cache_dir=None, attempts_path=None, wor
     Uses the bundled attempt table when run from a checkout (benchmarks/uma/attempts.parquet), otherwise the pinned
     public table, and the published SaddleMotif proposals. The result depends only on published data and this code,
     so it is cached per seed set. Returns (rows, matched, timelines); all empty when no seed has prefilled attempts."""
-    if attempts_path is None:
-        bundled = Path("benchmarks/uma/attempts.parquet")
+    nitro = scoring.dataset.reference == "nitro"
+    if attempts_path is None and nitro:
+        bundled = Path("benchmarks/uma/attempts.parquet")       # the bundled table is the Nitro baseline
         attempts_path = bundled if bundled.is_file() else None
-    attempts = load_attempts(scoring.dataset, attempts_path)
+    try:
+        attempts = load_attempts(scoring.dataset, attempts_path)
+    except ValueError:
+        return [], {}, {}                                      # this reference has no baseline yet
     cohort = set(attempts.column("minimum_id").to_pylist()) & set(mids)
     if not cohort:
         return [], {}, {}
@@ -391,7 +428,7 @@ def default_comparison(scoring, mids, *, cache_dir=None, attempts_path=None, wor
         return (data["rows"], {tuple(k): v for k, v in data["matched"]},
                 {tuple(k): v for k, v in data["timelines"]})
     cases = {scoring.seeds[mid]["case_id"] for mid in cohort}
-    motif_dir = default_motif_dir(cache_dir, cases)
+    motif_dir = default_motif_dir(cache_dir, cases) if nitro else None
     results = list(summarize(scoring, attempts, None, workers, group_outside=False,
                              motif_dir=motif_dir, include_matches=True, seeds=cohort))
     matched = {(mid, row["method_id"]): found

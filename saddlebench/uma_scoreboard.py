@@ -306,6 +306,17 @@ def seed_row(scoring, seed):
     )
 
 
+def reference_line(scoring):
+    """Which answer key the report scored against."""
+    p = scoring.dataset.provenance()
+    if p["hf_revision"]:
+        where = (f'<a href="https://huggingface.co/datasets/{scoring.dataset.repo}/tree/{p["hf_revision"]}">'
+                 f'<code>{p["hf_revision"]}</code></a>')
+    else:
+        where = f'local export, manifest <code>{p["reference_manifest_sha256"][:12]}</code>'
+    return f'<strong>{escape(p["reference"])}</strong> ({escape(p["reference_model"])}), {where}'
+
+
 def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=None, timelines=None,
                      labels=None, cache_dir=None, explorer_payloads=None):
     """Write the scoreboard HTML and, when matches are given, a structure explorer beside it (STEM-explorer/)."""
@@ -385,7 +396,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
 <p>Download a seed with <code>saddlebench seed --case-id CASE_ID --output seed.traj</code>.
 Run your search and save one saddle per frame, preserving atom order, cell, and periodic boundaries.</p>
 <p><code>saddlebench score --case-id CASE_ID --submission predictions.traj --html score.html</code></p>
-<p class="muted">Reference revision <a href="https://huggingface.co/datasets/traingletrain/saddlebench-uma/tree/{REVISION}"><code>{REVISION}</code></a></p>
+<p class="muted">Reference {reference_line(scoring)}</p>
 </section>
 """)
         output.write(FILTER)

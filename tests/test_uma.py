@@ -66,6 +66,9 @@ def export(tmp_path, monkeypatch, request):
         return str(root / name)
 
     monkeypatch.setattr("saddlebench.reference.uma.hf_hub_download", download)
+    # This fixture mimics the published Nitro release (the default reference is uma-s-1p2).
+    monkeypatch.setenv("SADDLEBENCH_REFERENCE", "nitro")
+    monkeypatch.delenv("SADDLEBENCH_UMA_DIR", raising=False)
     return root
 
 
@@ -597,3 +600,58 @@ def test_vendored_explorer_matches_its_record():
     result = subprocess.run([sys.executable, str(root / "scripts" / "vendor_explorer.py"), "--check"],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _as_1p2_export(export, monkeypatch):
+    """The fixture export relabelled as a local uma-s-1p2 export."""
+    manifest = json.loads((export / "MANIFEST.json").read_text())
+    manifest["model"] = "uma-s-1p2"
+    (export / "MANIFEST.json").write_text(json.dumps(manifest))
+    monkeypatch.delenv("SADDLEBENCH_REFERENCE", raising=False)
+    monkeypatch.setenv("SADDLEBENCH_UMA_DIR", str(export))
+
+
+def test_default_reference_is_uma_s_1p2_pinned_or_local(export, monkeypatch):
+    from saddlebench.reference import uma as reference
+    assert reference.DEFAULT_REFERENCE == "uma-s-1p2"
+    assert reference.REFERENCES["uma-s-1p2"]["revision"] == reference.REVISION_1P2 != reference.REVISION
+    # an unpublished reference (no revision) needs a local export
+    monkeypatch.setitem(reference.REFERENCES, "uma-s-1p2", {**reference.REFERENCES["uma-s-1p2"], "revision": None})
+    monkeypatch.delenv("SADDLEBENCH_REFERENCE", raising=False)
+    monkeypatch.delenv("SADDLEBENCH_UMA_DIR", raising=False)
+    with pytest.raises(RuntimeError, match="not published yet"):
+        UmaDataset()
+    _as_1p2_export(export, monkeypatch)
+    dataset = UmaDataset()
+    assert dataset.reference == "uma-s-1p2" and dataset.provenance()["hf_revision"] is None
+
+
+def test_reference_must_match_the_export_model(export, monkeypatch):
+    _as_1p2_export(export, monkeypatch)
+    with pytest.raises(ValueError, match="expects model uma-s-1p2p1"):
+        UmaDataset(reference="nitro")
+
+
+def test_missing_case_file_scores_nothing_found(export, monkeypatch, capsys):
+    _as_1p2_export(export, monkeypatch)
+    folder = export.parent / "empty"
+    folder.mkdir()
+    output = export.parent / "missing.csv"
+    assert main(["score", "--dataset", "lit_oc20", "--submission-dir", str(folder), "--output", str(output),
+                 "--recall-only"]) == 0
+    assert "scored as nothing found: case0001" in capsys.readouterr().err
+    row = next(iter(__import__("csv").DictReader(output.open())))
+    assert (row["submission_file_missing"], row["reference_groups_found_0.20_A"], row["reference"]) == (
+        "True", "0", "uma-s-1p2")
+
+
+def test_score_reference_names_route_to_the_uma_scorer(monkeypatch):
+    from saddlebench import public_entrypoint
+    assert not public_entrypoint._legacy_reference(["--case-id", "case0001", "--reference", "nitro"])
+    assert not public_entrypoint._legacy_reference(["--reference=uma-s-1p2"])
+    assert public_entrypoint._legacy_reference(["--reference", "reference.extxyz", "pred.extxyz"])
+    assert not public_entrypoint._legacy_reference(["--case-id", "case0001"])
+    called = []
+    monkeypatch.setattr("saddlebench.uma_cli.main", lambda argv: called.append(argv) or 0)
+    assert public_entrypoint.main(["score", "--case-id", "case0001", "--reference", "nitro"]) == 0
+    assert called == [["--case-id", "case0001", "--reference", "nitro"]]

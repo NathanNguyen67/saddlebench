@@ -1,11 +1,25 @@
 """Public CLI routing. No matching or scoring is implemented here."""
 import sys
 
+def _legacy_reference(args):
+    from saddlebench.reference.uma import REFERENCES
+    for i, a in enumerate(args):
+        if a == '--reference':
+            value = args[i + 1] if i + 1 < len(args) else None
+        elif a.startswith('--reference='):
+            value = a.split('=', 1)[1]
+        else:
+            continue
+        return value not in REFERENCES
+    return False
+
+
 def main(argv=None):
     args=list(sys.argv[1:] if argv is None else argv)
     if args and args[0]=='score':
-        # Preserve explicit historical local-reference scoring syntax.
-        if any(a == '--reference' or a.startswith('--reference=') for a in args[1:]):
+        # Preserve explicit historical local-reference scoring syntax (--reference PATH). --reference uma-s-1p2 /
+        # --reference nitro select the UMA answer key and stay on the UMA scorer.
+        if _legacy_reference(args[1:]):
             from saddlebench.cli import main as legacy
             return legacy(args)
         # Preserve the previous provisional-score command when the user explicitly

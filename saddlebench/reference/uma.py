@@ -4,6 +4,7 @@ import gzip
 from io import BytesIO
 import hashlib
 import json
+import os
 from collections import defaultdict
 from pathlib import Path
 
@@ -14,8 +15,16 @@ from huggingface_hub import hf_hub_download
 from saddlebench.reference import array_cache
 
 REPO = "traingletrain/saddlebench-uma"
-REVISION = "acdac15b98282a9137a76c060913fcc0ce08462b"
+REVISION = "acdac15b98282a9137a76c060913fcc0ce08462b"   # the published Nitro (uma-s-1p2p1) release
+REVISION_1P2 = "527608ee2829c192416b3f6e581c42171a37d637"   # uma-s-1p2 reference, branch uma-s-1p2 (2026-12-02)
 CONFIDENCE_TAIL = 200
+# Reference answer keys. uma-s-1p2 (default): the Nitro campaign's saddles reconverged on uma-s-1p2, pinned to its HF
+# commit; SADDLEBENCH_UMA_DIR reads a local export directory instead.
+REFERENCES = {
+    "uma-s-1p2": {"model": "uma-s-1p2", "repo": REPO, "revision": REVISION_1P2},
+    "nitro": {"model": "uma-s-1p2p1", "repo": REPO, "revision": REVISION},
+}
+DEFAULT_REFERENCE = "uma-s-1p2"
 
 
 def confidence_sources(seed):
@@ -27,16 +36,48 @@ def confidence_sources(seed):
 
 
 class UmaDataset:
-    def __init__(self, cache_dir=None):
+    def __init__(self, cache_dir=None, reference=None):
         self.cache_dir = cache_dir
         self.verified = {}
-        self.manifest = json.loads(self.download("MANIFEST.json").read_text())
+        self.reference = reference or os.environ.get("SADDLEBENCH_REFERENCE") or DEFAULT_REFERENCE
+        if self.reference not in REFERENCES:
+            raise ValueError(f"unknown reference {self.reference!r}; choose one of {sorted(REFERENCES)}")
+        spec = REFERENCES[self.reference]
+        self.model, self.repo, self.revision = spec["model"], spec["repo"], spec["revision"]
+        # SADDLEBENCH_UMA_DIR: read a local export directory instead of the Hugging Face revision (same layout and
+        # MANIFEST checksums), e.g. the uma-s-1p2 export before it is published.
+        self.local = os.environ.get("SADDLEBENCH_UMA_DIR") or None
+        if self.local is None and self.revision is None:
+            raise RuntimeError(f"The {self.reference} reference is not published yet: set SADDLEBENCH_UMA_DIR to a "
+                               "local export directory, or use --reference nitro for the published Nitro release")
+        manifest_path = self.download("MANIFEST.json")
+        self.manifest_sha256 = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        self.manifest = json.loads(manifest_path.read_text())
+        found = self.manifest.get("model", "uma-s-1p2p1")    # the Nitro manifest predates the model field
+        if found != self.model:
+            raise ValueError(f"{self.reference} reference expects model {self.model}, but the export is {found}"
+                             + (f" (SADDLEBENCH_UMA_DIR={self.local})" if self.local else ""))
         with self.file("cases.csv").open(newline="") as handle:
             self.cases = {row["case_id"]: row for row in csv.DictReader(handle)}
 
+    def provenance(self):
+        """What was scored against: written into every result and report."""
+        return {"reference": self.reference, "reference_model": self.model,
+                "hf_revision": None if self.local else self.revision,
+                "reference_manifest_sha256": self.manifest_sha256,
+                "reference_source": "local export" if self.local else f"{self.repo}@{self.revision}"}
+
+    def has(self, name):
+        return name in self.manifest["sha256"]
+
     def download(self, name):
-        return Path(hf_hub_download(REPO, name, repo_type="dataset",
-                                    revision=REVISION, cache_dir=self.cache_dir))
+        if self.local:
+            path = Path(self.local) / name
+            if not path.is_file():
+                raise FileNotFoundError(f"{name} not in SADDLEBENCH_UMA_DIR={self.local}")
+            return path
+        return Path(hf_hub_download(self.repo, name, repo_type="dataset",
+                                    revision=self.revision, cache_dir=self.cache_dir))
 
     def file(self, name):
         if name not in self.verified:

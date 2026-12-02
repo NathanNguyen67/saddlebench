@@ -16,15 +16,24 @@ export HF_HUB_DISABLE_XET=1
 
 saddlebench score --case-id case0046 --submission benchmarks/uma/quick.traj \
   --recall-only --html quick.html
-saddlebench baseline --dataset literature --attempts benchmarks/uma/attempts.parquet \
+saddlebench baseline --dataset literature \
   --recall-only --workers 4 --output baseline.csv --html baseline.html
 ```
 
-The quick example should score four frames, find one of one eligible reference group at all three cutoffs, and report two unmatched frames. The public baseline should report **28,000 attempts**, **26,284 converged**, and **22,880 geometries scored** using the public group representatives. It uses the 28 confident seeds in the historical 36-seed prefilled cohort. [Baseline results](benchmarks/uma/SUMMARY.md)
+The quick example should score four frames, find one of one eligible reference group at all three cutoffs, and report two unmatched frames. The baseline (default `uma-s-1p2` reference) should report **28,000 attempts**, **26,284 converged**, and **25,947 geometries scored** (each attempt's saddle reconverged on `uma-s-1p2`). It uses the 28 confident seeds in the historical 36-seed prefilled cohort. On the Nitro reference, add `--reference nitro --attempts benchmarks/uma/attempts.parquet`; that run scores **22,880 geometries** using the public group representatives. [Baseline results](benchmarks/uma/SUMMARY.md)
 
 ### How long it takes
 
 Measured on a 16-core LS6 node with the cache on local disk (Nov 21, 2026): the full `baseline` command above takes about 70 s with `--workers 4` and 40 s with `--workers 16`, plus a first-run download of about 2 GB. Most of that time is the 409,348 SaddleMotif proposal frames behind the two motif-augmented rows; `--no-motif` takes about 17 s. Scoring costs 0.2–0.5 ms per predicted frame, the same for arbitrary dataset saddles as for benchmark frames. `score` on one case takes about 17 s the first time, mostly scoring the published baseline methods for comparison, and about 4 s afterwards, because that comparison is cached. Keep the Hugging Face cache on a local disk: on a Lustre scratch file system, reads are several times slower.
+
+## Choose the reference
+
+Every command takes `--reference uma-s-1p2` (default) or `--reference nitro`, or the environment variable `SADDLEBENCH_REFERENCE`.
+
+- **uma-s-1p2** is the answer key on `uma-s-1p2`: the Nitro campaign's saddles reconverged on that model, published on the `uma-s-1p2` branch of the Hugging Face dataset and pinned to commit `527608ee2829c192416b3f6e581c42171a37d637`. `SADDLEBENCH_UMA_DIR` reads a local copy of an export instead. Seeds marked `seed_status = under_revision` in `cases.csv` will be replaced by rebuilt seeds in a later release; they are scored like every other seed. The `baseline` command scores the same Sella and TS-BFGS dimer attempts, using each attempt's saddle reconverged on `uma-s-1p2`. Search times and force-call counts are the Nitro campaign's. There are no SaddleMotif rows, and the baseline covers the 28 benchmark seeds that are in this reference.
+- **nitro** is the published release on `uma-s-1p2p1` (Hugging Face revision `acdac15`), described below.
+
+Every result records which reference it was scored against and the reference manifest checksum. In `score --dataset`, a case with reference saddles but no submission file scores as nothing found, with a warning. A case without eligible reference saddles needs no file.
 
 ## Choose a dataset and download seeds
 
@@ -89,7 +98,7 @@ An aligned slide contains at least six free atoms in a moving component. Followi
 
 ## Prefilled benchmark inputs
 
-The bundled [attempt table](benchmarks/uma/attempts.parquet) preserves all 36,000 attempts from `bench_20261118` at UMA revision `acdac15b98282a9137a76c060913fcc0ce08462b`. It contains 500 attempts per method per seed for 36 seeds across 35 parent structures. Omit `--attempts` to fetch and filter the same pinned public table.
+The sections below describe the Nitro reference (`--reference nitro`); the exact Search ZIP and the SaddleMotif proposals are Nitro geometries. The bundled [attempt table](benchmarks/uma/attempts.parquet) preserves all 36,000 attempts from `bench_20261118` at UMA revision `acdac15b98282a9137a76c060913fcc0ce08462b`. It contains 500 attempts per method per seed for 36 seeds across 35 parent structures. Omit `--attempts` to fetch and filter the same pinned public table.
 
 `baseline --dataset lit_bulk` (or another `lit_*` dataset) scores only its confident seeds with prefilled attempts. Other datasets can be scored using your own trajectories through `score --dataset`.
 
@@ -100,7 +109,7 @@ The coverage-versus-time plot places each first hit at its cumulative reported a
 The public run uses the exported saddle-group representatives. For the 3,404 converged attempts on confident seeds with no public representative, the CSV records the geometry as unavailable while retaining the attempt in convergence, PES calls, and search time. If you have the exact Search benchmark trajectory ZIP, the same command can use it directly:
 
 ```sh
-saddlebench baseline --dataset literature --attempts benchmarks/uma/attempts.parquet \
+saddlebench baseline --reference nitro --dataset literature --attempts benchmarks/uma/attempts.parquet \
   --geometry-zip saddlebench_uma_benchmark_trajectories.zip --recall-only \
   --workers 4 --output baseline-exact.csv
 ```
@@ -115,7 +124,7 @@ With the exact Search ZIP and a compatible SaddleMotif source tree and environme
 python scripts/generate_uma_motif.py --saddlemotif /path/to/SaddleMotif \
   --geometry-zip saddlebench_uma_benchmark_trajectories.zip \
   --attempts benchmarks/uma/attempts.parquet --output-dir proposals --workers 4 --placement-workers 4
-saddlebench baseline --geometry-zip saddlebench_uma_benchmark_trajectories.zip \
+saddlebench baseline --reference nitro --geometry-zip saddlebench_uma_benchmark_trajectories.zip \
   --motif-dir proposals --recall-only --workers 4 --output motif.csv --html motif.html
 ```
 
