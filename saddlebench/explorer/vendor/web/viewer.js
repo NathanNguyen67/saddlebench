@@ -172,12 +172,10 @@ SM.Viewer = class Viewer {
     return [element[0] * 0.72 + palette.neutral[0] * 0.28, element[1] * 0.72 + palette.neutral[1] * 0.28, element[2] * 0.72 + palette.neutral[2] * 0.28];
   }
 
-  /* Box size (in cells) whose shortest repeated edge spans 2 × radius, kept between 0.5 and 3 cells (card previews). */
-  boxFor(radius) {
-    const axes = this.repeatAxes();
-    const short = this.lattice.cell.filter((v, k) => axes[k]).map((v) => Math.hypot(v[0], v[1], v[2]));
-    if (!short.length) return 1;
-    return Math.max(0.5, Math.min(3, (2 * radius) / Math.min(...short)));
+  /* Box size (in cells) for card previews: always exactly one cell, centred on the reaction (Nathan 2026-12-02: the
+     plain cell, no supercell and no zoom). The radius argument is kept for callers. */
+  boxFor(radius) {  // eslint-disable-line no-unused-vars
+    return 1;
   }
 
   /* Every drawn image as [atom, shift x, y, z, primary], cached per reaction, centre and box/supercell size.
