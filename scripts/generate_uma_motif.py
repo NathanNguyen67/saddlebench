@@ -75,6 +75,7 @@ def generate_arm(arm, *, source, archive, output, seed_paths, placement_workers=
     if not staged.exists():
         staged.touch()
     summary["generation_wall_s"] = perf_counter() - started
+    summary["cpu_cores"] = placement_workers
     (work / "result.json").write_text(json.dumps(summary, indent=2))
     destination.parent.mkdir(exist_ok=True)
     try:

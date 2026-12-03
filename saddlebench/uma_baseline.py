@@ -26,7 +26,7 @@ from saddlebench.reference.uma import REVISION, BenchmarkSearchFrames, UmaDatase
 from saddlebench.reference.uma_motif import default_motif_dir
 from saddlebench.scoring.uma import GEOMETRY_COLUMNS, UmaScoring, geometry
 from saddlebench.uma_catalog import add_dataset_argument, add_reference_argument, check_dataset, select_cases
-from saddlebench.uma_metrics import AUGMENTED, first_hit_events, rate_totals
+from saddlebench.uma_metrics import AUGMENTED, first_hit_events, rate_totals, service_units
 from saddlebench.uma_scoreboard import write_scoreboard
 
 COHORT = "bench_20261118"
@@ -65,6 +65,22 @@ def attach_gpu_share(table, attempts_path=None):
         return table
     share = dict(zip(*pq.read_table(path, columns=["seq", "gpu_share_s"]).to_pydict().values()))
     return table.append_column("gpu_share_s", pa.array([share.get(seq) for seq in table["seq"].to_pylist()], pa.float64()))
+
+
+def motif_generation_cores(directory):
+    """CPU cores each SaddleMotif arm used (its placement workers; 1 when not recorded)."""
+    cores = {}
+    if directory is None:
+        return cores
+    timings = directory / "timings.json"
+    if timings.is_file():
+        for entry in json.loads(timings.read_text()):
+            cores[entry["case_id"], entry["method_id"]] = int(entry.get("cpu_cores") or 1)
+    for report in (directory / "work").glob("*/result.json"):
+        item = json.loads(report.read_text())
+        if item.get("cpu_cores"):
+            cores[item["case_id"], item["method_id"]] = int(item["cpu_cores"])
+    return cores
 
 
 def motif_generation_times(directory):
@@ -122,7 +138,7 @@ def summarize(scoring, attempts, search=None, workers=1, *, group_outside=True,
     structures = sorted(by_structure.items())
     score = partial(score_structure, scoring=scoring, search=search, archive=archive,
                     group_outside=group_outside, motif_dir=motif_dir, include_matches=include_matches,
-                    motif_times=motif_generation_times(motif_dir))
+                    motif_times=motif_generation_times(motif_dir), motif_cores=motif_generation_cores(motif_dir))
     if workers == 1:
         for item in structures:
             yield from score(item)
@@ -223,7 +239,7 @@ def predictions_for_structure(parent, submissions, scoring, search, archive):
 
 
 def score_structure(item, *, scoring, search, archive, group_outside, motif_dir, include_matches,
-                    motif_times=None, motif_known=None):
+                    motif_times=None, motif_known=None, motif_cores=None):
     parent, submissions = item
     seeds = sorted({mid for mid, _ in submissions})
     frames, geometry_source = predictions_for_structure(parent, submissions, scoring, search, archive)
@@ -255,8 +271,10 @@ def score_structure(item, *, scoring, search, archive, group_outside, motif_dir,
             counts["motif_proposals"] += len(added)
             counts["converged_without_exported_geometry"] += len(converged) - len(base)
             proposal_time = (motif_times or {}).get((case, method)) if label != method else 0.
+            proposal_core_s = None if proposal_time is None else proposal_time * (motif_cores or {}).get((case, method), 1)
             if label != method:
                 counts["known_motif_generation_wall_s"] += proposal_time or 0.
+                counts["known_motif_cpu_core_s"] += proposal_core_s or 0.
                 counts["missing_motif_generation_times"] += proposal_time is None
             prediction_matches = []
             # The augmented row repeats the base predictions first; reuse their nearest matches.
@@ -271,7 +289,7 @@ def score_structure(item, *, scoring, search, archive, group_outside, motif_dir,
             if include_matches:
                 matches[label][mid] = matched
                 trace = first_hit_events(group, evaluated, prediction_matches, scoring.references[mid],
-                                         proposal_time=proposal_time)
+                                         proposal_time=proposal_time, proposal_cpu_core_s=proposal_core_s)
                 if trace is None or proposal_time is None:
                     timelines[label] = None
                 elif timelines[label] is not None:
@@ -302,7 +320,10 @@ def score_structure(item, *, scoring, search, archive, group_outside, motif_dir,
         found = counts["reference_groups_found_0.20_A"]
         eligible = counts["eligible_reference_groups"]
         counts["known_motif_generation_wall_s"] += 0.
+        counts["known_motif_cpu_core_s"] += 0.
         counts["missing_motif_generation_times"] += 0
+        counts["known_gpu_s"] += 0.
+        counts["missing_gpu_s"] += 0
         results.append({
             "dataset": scoring.datasets[parent], "parent_id": parent, "method_id": method,
             "geometry_source": geometry_source, **counts,
@@ -311,6 +332,11 @@ def score_structure(item, *, scoring, search, archive, group_outside, motif_dir,
             "total_benchmark_work_s": (
                 counts["known_reported_search_wall_s"] + counts["known_motif_generation_wall_s"]
                 if not (counts["missing_reported_search_wall_s"] or counts["missing_motif_generation_times"])
+                else None
+            ),
+            "service_units": (
+                service_units(counts["known_gpu_s"], counts["known_motif_cpu_core_s"])
+                if counts["attempts"] and not (counts["missing_gpu_s"] or counts["missing_motif_generation_times"])
                 else None
             ),
             "physical_pes_calls_per_reference_group_found": (
