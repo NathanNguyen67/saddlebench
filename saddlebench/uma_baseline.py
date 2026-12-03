@@ -18,6 +18,7 @@ from zipfile import ZipFile
 from ase.io.trajectory import Trajectory
 from ase.io import iread
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub.constants import HF_HUB_CACHE
 
@@ -52,6 +53,18 @@ def load_attempts(dataset, path=None):
         raise ValueError(f"{path} is the Nitro attempt table; omit --attempts for the {dataset.reference} baseline "
                          "or use --reference nitro")
     return table
+
+
+def attach_gpu_share(table, attempts_path=None):
+    """Add gpu_share_s (seconds of GPU time attributed to each attempt; processes sharing a GPU split its time) from
+    gpu_share.parquet beside the attempt table (checkout: benchmarks/uma). Without the file the column stays absent."""
+    if not hasattr(table, "column_names") or "gpu_share_s" in table.column_names:
+        return table
+    path = (attempts_path.parent if attempts_path else Path("benchmarks/uma")) / "gpu_share.parquet"
+    if not path.is_file():
+        return table
+    share = dict(zip(*pq.read_table(path, columns=["seq", "gpu_share_s"]).to_pydict().values()))
+    return table.append_column("gpu_share_s", pa.array([share.get(seq) for seq in table["seq"].to_pylist()], pa.float64()))
 
 
 def motif_generation_times(directory):
@@ -277,8 +290,8 @@ def score_structure(item, *, scoring, search, archive, group_outside, motif_dir,
                 counts[f"reference_groups_found_{threshold}_A"] += hits
             counts.update(rate_totals(scoring.references[mid], matched))
             for source, cost in (("physical_pes_calls", "physical_pes_calls"),
-                                 ("total_wall_s", "reported_search_wall_s")):
-                values = [row[source] for row in group if row[source] is not None]
+                                 ("total_wall_s", "reported_search_wall_s"), ("gpu_share_s", "gpu_s")):
+                values = [row.get(source) for row in group if row.get(source) is not None]
                 counts[f"known_{cost}"] += sum(values)
                 counts[f"missing_{cost}"] += len(group) - len(values) + (
                     len(added) if source == "physical_pes_calls" else 0
@@ -337,11 +350,13 @@ def main(argv):
     start = perf_counter()
     dataset = UmaDataset(args.cache_dir, args.reference)
     if dataset.reference != "nitro":
-        # The exact Search frames and SaddleMotif proposals are Nitro geometries; on uma-s-1p2 the baseline scores
-        # the reconverged saddles of the same attempts, and has no motif rows.
-        if args.geometry_zip or args.search_geometry_dir or args.motif_dir:
-            parser.error(f"--geometry-zip, --search-geometry-dir and --motif-dir are Nitro inputs; use --reference nitro")
-        args.no_motif = True
+        # The exact Search frames and the published SaddleMotif proposals are Nitro geometries; on uma-s-1p2 the
+        # baseline scores the reconverged saddles of the same attempts. Motif rows need a local --motif-dir with
+        # proposals generated from those reconverged saddles (scripts/generate_uma_motif.py on the 1p2 frames).
+        if args.geometry_zip or args.search_geometry_dir:
+            parser.error(f"--geometry-zip and --search-geometry-dir are Nitro inputs; use --reference nitro")
+        if args.motif_dir is None:
+            args.no_motif = True
     scoring = UmaScoring(dataset, include_unconfident=args.include_unconfident)
     check_dataset(parser, scoring, args.dataset)
     if args.motif_dir and not args.motif_dir.is_dir():
@@ -360,7 +375,7 @@ def main(argv):
     search = (BenchmarkSearchFrames(args.cache_dir, directory=args.search_geometry_dir)
               if args.search_geometry_dir else None)
     results = list(summarize(
-        scoring, load_attempts(dataset, args.attempts), search, args.workers,
+        scoring, attach_gpu_share(load_attempts(dataset, args.attempts), args.attempts), search, args.workers,
         group_outside=not args.recall_only, dataset=args.dataset, archive=args.geometry_zip,
         motif_dir=args.motif_dir, include_matches=bool(args.html),
     ))

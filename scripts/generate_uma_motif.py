@@ -6,6 +6,7 @@ from functools import partial
 from io import BytesIO
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -20,7 +21,7 @@ from saddlebench.reference.uma import UmaDataset, confidence_sources
 from saddlebench.uma_baseline import load_attempts, METHODS
 
 
-def generate_arm(arm, *, source, archive, output, seed_paths, placement_workers=1):
+def generate_arm(arm, *, source, archive, output, seed_paths, placement_workers=1, python=None):
     (case, method), rows = arm
     destination = output / method / f"{case}.traj"
     if destination.exists():
@@ -52,7 +53,7 @@ def generate_arm(arm, *, source, archive, output, seed_paths, placement_workers=
         log_path = work / "saddlemotif.log"
         with log_path.open("w") as log:
             result = subprocess.run(
-                [sys.executable, str(source / "scripts/run_generic_workflow.py"),
+                [python or sys.executable, str(source / "scripts/run_generic_workflow.py"),
                  "--manifest", str(manifest), "--target", str(seed_paths[case]),
                  "--out", str(work / "generated"), "--placement-workers", str(placement_workers)],
                 stdout=log, stderr=subprocess.STDOUT,
@@ -76,7 +77,10 @@ def generate_arm(arm, *, source, archive, output, seed_paths, placement_workers=
     summary["generation_wall_s"] = perf_counter() - started
     (work / "result.json").write_text(json.dumps(summary, indent=2))
     destination.parent.mkdir(exist_ok=True)
-    os.link(staged, destination)
+    try:
+        os.link(staged, destination)
+    except OSError:          # file systems without hard links (e.g. some Lustre mounts): copy instead
+        shutil.copyfile(staged, destination)
     return json.dumps(summary)
 
 
@@ -90,6 +94,7 @@ def main():
     parser.add_argument("--exclude-case-id", action="append", default=[], help="Skip a case being generated separately")
     parser.add_argument("--include-unconfident", action="store_true")
     parser.add_argument("--workers", type=int, default=1, help="benchmark arms generated at once")
+    parser.add_argument("--saddlemotif-python", help="Python interpreter for SaddleMotif (default: this one)")
     parser.add_argument("--placement-workers", type=int, default=1,
                         help="SaddleMotif class-placement processes per arm (the campaign uses 6); total processes = "
                              "workers x placement-workers. Placement was serial in the published run (37.9 h).")
@@ -126,7 +131,7 @@ def main():
     for mid, atoms in data.frames(missing):
         write(seed_paths[missing[mid]["case_id"]], atoms)
     run = partial(generate_arm, source=source, archive=archive, output=output, seed_paths=seed_paths,
-                  placement_workers=args.placement_workers)
+                  placement_workers=args.placement_workers, python=args.saddlemotif_python)
     def event_count(arm):
         return len({row["saddle_id"] or row["seq"] for row in arm[1] if row["converged"]})
 

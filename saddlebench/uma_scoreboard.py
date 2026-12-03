@@ -164,6 +164,8 @@ def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
     calls = row.get("known_physical_pes_calls")
     missing = row.get("missing_physical_pes_calls")
     fields.append(cell(f"{int(calls):,}" if calls not in (None, "") and not missing else "N/A", numeric=True))
+    gpu = row.get("known_gpu_s")
+    fields.append(cell(f"{float(gpu) / 3600:,.2f}" if gpu not in (None, "") and not row.get("missing_gpu_s") else "N/A", numeric=True))
     return f'<tr data-dataset="{escape(row["dataset"])}">{"".join(fields)}</tr>'
 
 
@@ -190,7 +192,7 @@ def coverage_values(rows, cutoff, *, rate):
 
 def method_summary(rows, options, selected, labels=METHOD_LABELS):
     tables = []
-    base_headers = ["Method", "Structures", "Reference saddles found (0.20 Å)", "Force calls"]
+    base_headers = ["Method", "Structures", "Reference saddles found (0.20 Å)", "Force calls", "GPU-hours"]
     for rate, title in ((False, "Coverage: every reference saddle counts once"),
                         (True, "Rate-weighted coverage")):
         headers = "".join(f'<th scope="col">{label}</th>' for label in
@@ -215,9 +217,12 @@ def method_summary(rows, options, selected, labels=METHOD_LABELS):
                 eligible = sum(row["eligible_reference_groups"] for row in group)
                 calls = [row.get("known_physical_pes_calls") for row in group]
                 complete = all(c not in (None, "") for c in calls) and not any(row.get("missing_physical_pes_calls") for row in group)
+                gpu = [row.get("known_gpu_s") for row in group]
+                gpu_ok = all(g not in (None, "") for g in gpu) and not any(row.get("missing_gpu_s") for row in group)
                 fields = [cell(labels[method]), cell(len(group), numeric=True),
                           cell(f"{hits} of {eligible}"),
-                          cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True)]
+                          cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True),
+                          cell(f"{sum(float(g) for g in gpu) / 3600:,.2f}" if gpu_ok else "N/A", numeric=True)]
                 for cutoff in THRESHOLDS:
                     equal, pooled = coverage_values(group, cutoff, rate=rate)
                     fields.append(cell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", numeric=True))
@@ -231,7 +236,11 @@ frame lies within the matching tolerance (0.20, 0.10 or 0.05 Å core-drift maxim
 <strong>equal weight per structure / pooled across structures</strong>.</p>
 <p class="muted">Rate-weighted coverage weights each reference saddle by exp(−barrier / k<sub>B</sub>T) at
 {TEMPERATURE_K} K, so the lowest barriers dominate. Force calls are physical energy and force evaluations summed over
-all attempts, including unsuccessful ones. Compare rows on the same structures.</p>
+all attempts, including unsuccessful ones. GPU-hours charge each attempt its share of the GPU: when several search
+processes shared one GPU, each instant of GPU time is split equally among them, so the total equals the GPUs' busy
+time (summed per-attempt wall time would count shared time several times). Motif-augmented rows add SaddleMotif
+proposals to the method's saddles: unoptimized guesses generated on CPU from that method's own saddles, so their force
+calls are N/A and their GPU-hours are the search's alone. Compare rows on the same structures.</p>
 {''.join(tables)}
 </section>"""
 
@@ -280,9 +289,10 @@ def coverage_chart(rows, options, timelines, labels=METHOD_LABELS):
     packed = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
     return f"""<section aria-labelledby="coverage-title">
 <h2 id="coverage-title">Observed coverage versus time</h2>
-<p class="muted">Equal weight on structures with timing data for every plotted method. The time axis sums reported attempt durations in
-attempt order, including unsuccessful attempts, and adds the SaddleMotif stage as one batch.
-It represents serial-equivalent work. The lines end at the measured budget.</p>
+<p class="muted">Equal weight on structures with timing data for every plotted method. The time axis sums each attempt's
+GPU time in attempt order (its share of the GPU when processes shared one; reported attempt durations where GPU time is
+unavailable), including unsuccessful attempts, and adds the SaddleMotif stage (CPU wall time) as one batch.
+The lines end at the measured budget.</p>
 <div class="controls">
 <label>Coverage<select id="coverage-weight"><option value="rate">Rate at {TEMPERATURE_K} K</option>
 <option value="count">Unweighted groups</option></select></label>
@@ -341,7 +351,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
         else ["Dataset", "Case", "Structure"]
     )
     headers += ["Predictions compared", *[f"Found at {t:.2f} Å" for t in THRESHOLDS], "Unmatched frames"]
-    headers += ["Force calls"]
+    headers += ["Force calls", "GPU-hours"]
     result_headers = "".join(f'<th scope="col">{name}</th>' for name in headers)
     pages, missed_link = {}, ""
     if matched:

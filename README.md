@@ -66,11 +66,15 @@ saddlebench baseline --dataset literature --recall-only --workers 4 --output bas
 Two methods, 500 random-start searches each per seed, on the 28 literature seeds of the benchmark cohort
 (`uma-s-1p2` reference, 845 eligible saddle groups):
 
-| Method | Converged searches | Groups found at 0.20 Å |
-|---|---:|---:|
-| Sella PRFO (`sella_prfo_diag4_abs01`) | 12,798 of 14,000 | 423 of 845 |
-| TS-BFGS dimer (`tsbfgs_dimer_rot4_frot01_r23_allprobes`) | 13,486 of 14,000 | 429 of 845 |
+| Method | Converged searches | Groups found at 0.20 Å | GPU-hours |
+|---|---:|---:|---:|
+| Sella PRFO (`sella_prfo_diag4_abs01`) | 12,798 of 14,000 | 423 of 845 | 19.2 |
+| TS-BFGS dimer (`tsbfgs_dimer_rot4_frot01_r23_allprobes`) | 13,486 of 14,000 | 429 of 845 | 26.6 |
 
+GPU-hours charge each search its share of the GPU (several searches shared each GPU; summed attempt wall time would
+count that shared time about three times; per-attempt values in `benchmarks/uma/gpu_share.parquet`). Adding SaddleMotif
+proposals generated from each method's own saddles raises recall to 467 (Sella) and 504 (dimer) of 845; those
+proposals are not yet published for this reference (`--motif-dir` with `scripts/generate_uma_motif.py` output).
 These searches helped build the reference, so their recall is optimistic compared with an independent method. Per-structure
 results and the Nitro numbers are in [benchmarks/uma/SUMMARY.md](benchmarks/uma/SUMMARY.md). The command takes about a
 minute after a first-run download of about 2 GB.

@@ -38,15 +38,17 @@ def rate_totals(reference, matched):
 
 
 def first_hit_events(attempts, evaluated, matches, reference, *, proposal_time=None):
-    """Record novel hits on a serial-equivalent clock using reported attempt durations."""
-    if any(row["total_wall_s"] is None for row in attempts):
+    """Record novel hits on a clock of attempt costs: GPU time (gpu_share_s) when every attempt has it, otherwise
+    reported attempt durations."""
+    key = "gpu_share_s" if all(row.get("gpu_share_s") is not None for row in attempts) else "total_wall_s"
+    if any(row[key] is None for row in attempts):
         return None
     if len(matches) > len(evaluated) and proposal_time is None:
         return None
     clock = 0.0
     durations = {}
     for row in attempts:
-        clock += row["total_wall_s"]
+        clock += row[key]
         durations[row["seq"]] = clock
     times = [durations[row["seq"]] for row in evaluated]
     if proposal_time is not None:
