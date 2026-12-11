@@ -22,7 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from huggingface_hub.constants import HF_HUB_CACHE
 
-from saddlebench.reference.uma import REVISION, BenchmarkSearchFrames, UmaDataset
+from saddlebench.reference.uma import REFERENCES, REVISION, BenchmarkSearchFrames, UmaDataset
 from saddlebench.reference.uma_motif import default_motif_dir
 from saddlebench.scoring.uma import GEOMETRY_COLUMNS, UmaScoring, geometry
 from saddlebench.uma_catalog import add_dataset_argument, add_reference_argument, check_dataset, select_cases
@@ -30,11 +30,36 @@ from saddlebench.uma_metrics import AUGMENTED, first_hit_events, rate_totals, se
 from saddlebench.uma_scoreboard import write_scoreboard
 
 COHORT = "bench_20261118"
+CAMPAIGN_COHORT = "campaign_20261208"
+CAMPAIGN_COLUMNS = ("seq", "task_id", "attempt", "seed_minimum_id_export", "parent_id_export", "method_label", "seed_kind",
+                    "status", "converged", "saddle_id", "export_saddle_id", "geometry_path", "geometry_index",
+                    "physical_pes_calls", "total_wall_s", "pes_wall_s", "benchmark_cohort", "arm")
 MOTIF_CHUNK = 8000  # proposal frames per parallel nearest-match task
 METHODS = ("sella_prfo_diag4_abs01", "tsbfgs_dimer_rot4_frot01_r23_allprobes")
 
 
 RECONVERGED = "uma_s_1p2_reconverged"
+
+
+def is_campaign(dataset):
+    return REFERENCES.get(dataset.reference, {}).get("baseline") == "campaign"
+
+
+def campaign_attempts(table, random_only=True):
+    """Two-arm campaign baseline: every Search attempt of the Sella (S6) and dimer (D6) arms. Rows are mapped onto this
+    export's seeds (one seed per structure, both arms pooled) and saddle ids (export_saddle_id: the reconverged saddle the
+    attempt's saddle belongs to). Random-start attempts only by default: SaddleMotif attempts (seed_kind motif) depend on
+    the saddles the campaign had already found, so they are not a standalone method."""
+    rows = table.select([c for c in CAMPAIGN_COLUMNS if c in table.column_names]).to_pylist()
+    out = []
+    for row in rows:
+        if random_only and row["seed_kind"] != "random":
+            continue
+        row["minimum_id"], row["parent_id"] = row.pop("seed_minimum_id_export"), row.pop("parent_id_export")
+        row["method_id"] = row.pop("method_label")
+        row["saddle_id"] = row["export_saddle_id"] or row["saddle_id"]
+        out.append(row)
+    return pa.Table.from_pylist(out)
 
 
 def load_attempts(dataset, path=None):
@@ -46,6 +71,8 @@ def load_attempts(dataset, path=None):
             return dataset.table("attempts", filters=[("benchmark_cohort", "=", COHORT)])
         if not dataset.has("baseline_attempts.parquet"):
             raise ValueError(f"the {dataset.reference} export has no baseline_attempts table")
+        if is_campaign(dataset):
+            return campaign_attempts(dataset.table("baseline_attempts"))
         return dataset.table("baseline_attempts")
     with path.open("rb") as handle:
         table = pq.read_table(handle)
@@ -119,6 +146,11 @@ def summarize(scoring, attempts, search=None, workers=1, *, group_outside=True,
                 or set(groups.values()) != {500} or set(m for _, m in groups) != set(METHODS)
                 or len({mid for mid, _ in groups}) != 36):
             raise ValueError("Expected 36 unique seeds with 500 attempts for each of the two baseline methods")
+    elif is_campaign(scoring.dataset):
+        # campaign attempts: counts per seed follow the stop rule or cap, so no fixed 500 per method
+        if (len({row["seq"] for row in rows}) != len(rows) or {row["benchmark_cohort"] for row in rows} != {CAMPAIGN_COHORT}
+                or not set(m for _, m in groups) <= set(METHODS) or not {mid for mid, _ in groups} <= set(scoring.seeds)):
+            raise ValueError("Unexpected campaign baseline rows for this reference")
     elif (len({row["seq"] for row in rows}) != len(rows) or {row["benchmark_cohort"] for row in rows} != {COHORT}
           or set(groups.values()) != {500} or set(m for _, m in groups) != set(METHODS)
           or not {mid for mid, _ in groups} <= set(scoring.seeds)):
@@ -130,7 +162,7 @@ def summarize(scoring, attempts, search=None, workers=1, *, group_outside=True,
     for row in sorted(rows, key=lambda row: row["seq"]):
         mid, parent = row["minimum_id"], row["parent_id"]
         if (scoring.seeds[mid]["parent_id"] != parent
-                or not (parent.startswith("lit_") or parent in {"oc20:al_385", "oc20:pt_343"})):
+                or not (is_campaign(scoring.dataset) or parent.startswith("lit_") or parent in {"oc20:al_385", "oc20:pt_343"})):
             raise ValueError(f"Unexpected baseline seed or parent: {mid}, {parent}")
         if mid in selected:
             by_structure[parent][mid, row["method_id"]].append(row)

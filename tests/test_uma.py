@@ -611,19 +611,21 @@ def _as_1p2_export(export, monkeypatch):
     monkeypatch.setenv("SADDLEBENCH_UMA_DIR", str(export))
 
 
-def test_default_reference_is_uma_s_1p2_pinned_or_local(export, monkeypatch):
+def test_default_reference_is_campaign_1p2_pinned_or_local(export, monkeypatch):
     from saddlebench.reference import uma as reference
-    assert reference.DEFAULT_REFERENCE == "uma-s-1p2"
+    assert reference.DEFAULT_REFERENCE == "campaign-1p2"
+    assert reference.REFERENCES["campaign-1p2"]["revision"] == reference.REVISION_CAMPAIGN
+    assert reference.REFERENCES["campaign-1p2"]["model"] == "uma-s-1p2"
     assert reference.REFERENCES["uma-s-1p2"]["revision"] == reference.REVISION_1P2 != reference.REVISION
     # an unpublished reference (no revision) needs a local export
-    monkeypatch.setitem(reference.REFERENCES, "uma-s-1p2", {**reference.REFERENCES["uma-s-1p2"], "revision": None})
+    monkeypatch.setitem(reference.REFERENCES, "campaign-1p2", {**reference.REFERENCES["campaign-1p2"], "revision": None})
     monkeypatch.delenv("SADDLEBENCH_REFERENCE", raising=False)
     monkeypatch.delenv("SADDLEBENCH_UMA_DIR", raising=False)
     with pytest.raises(RuntimeError, match="not published yet"):
         UmaDataset()
     _as_1p2_export(export, monkeypatch)
     dataset = UmaDataset()
-    assert dataset.reference == "uma-s-1p2" and dataset.provenance()["hf_revision"] is None
+    assert dataset.reference == "campaign-1p2" and dataset.provenance()["hf_revision"] is None
 
 
 def test_reference_must_match_the_export_model(export, monkeypatch):
@@ -642,7 +644,7 @@ def test_missing_case_file_scores_nothing_found(export, monkeypatch, capsys):
     assert "scored as nothing found: case0001" in capsys.readouterr().err
     row = next(iter(__import__("csv").DictReader(output.open())))
     assert (row["submission_file_missing"], row["reference_groups_found_0.20_A"], row["reference"]) == (
-        "True", "0", "uma-s-1p2")
+        "True", "0", "campaign-1p2")
 
 
 def test_score_reference_names_route_to_the_uma_scorer(monkeypatch):
