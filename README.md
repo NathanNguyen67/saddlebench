@@ -12,7 +12,6 @@ predicted geometries recover. Scoring runs locally on CPU.
 ```sh
 git clone https://github.com/NathanNguyen67/saddlebench.git
 cd saddlebench
-git switch campaign-1p2-20261217
 python3.11 -m venv .venv && . .venv/bin/activate
 python -m pip install "numpy==1.26.4" "scipy==1.13.1" "pyarrow==21.0.0" "ase==3.29.0" "huggingface_hub==2.4.0" .
 export OPENBLAS_NUM_THREADS=1 HF_HUB_DISABLE_XET=1
@@ -50,7 +49,7 @@ removing rigid drift). Recall is also reported at 0.10 and 0.05 Å, and weighted
 |---|---|---|
 | `campaign-1p2` (default) | UMA-S-1.2; two-arm campaign, Dec 17 rule set | [`traingletrain/saddlebench-uma`, branch `campaign-1p2-20261217`](https://huggingface.co/datasets/traingletrain/saddlebench-uma/tree/campaign-1p2-20261217), pinned commit `348c693` |
 | `uma-s-1p2` | UMA-S-1.2; earlier Dec 2 reference | branch `uma-s-1p2`, pinned commit `04776ed` |
-| `nitro` | UMA-S-1.2.1 (`uma-s-1p2p1`), as found by the first campaign | `main`, pinned commit `acdac15` |
+| `nitro` | UMA-S-1.2.1 (`uma-s-1p2p1`), as found by the first campaign | former `main`, pinned commit `acdac15` |
 
 The default reference has 147 seeds, 101 of them confident (both methods reached the stop rule), and 6,430 reference
 saddle groups below 1 eV. Commands score confident seeds unless you pass `--include-unconfident`.
