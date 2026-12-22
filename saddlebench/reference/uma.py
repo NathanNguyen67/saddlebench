@@ -17,7 +17,7 @@ from saddlebench.reference import array_cache
 REPO = "traingletrain/saddlebench-uma"
 REVISION = "acdac15b98282a9137a76c060913fcc0ce08462b"   # the published Nitro (uma-s-1p2p1) release
 REVISION_1P2 = "04776ed77178e6d192dab6ef3d0aaa3242e6cda5"   # uma-s-1p2 reference, branch uma-s-1p2 (2026-12-02 afternoon: collapsed saddles excluded again)
-REVISION_CAMPAIGN = "21d9172295bdf4312c4043298dccd3561ee54ff3"   # Dec 21 r3: campaign + uma-s-1p2 hot start, reseeds replace originals, branch campaign-1p2-20261221 (was 47a7bde r2, 6525daa r1, 348c693 Dec 17)
+REVISION_CAMPAIGN = "1943fc69607999203fc3ce0c3f3c504d22497fbb"   # Dec 21 r4: campaign + uma-s-1p2 hot start (155 seeds, 152 confident), branch campaign-1p2-20261221 (was 21d9172 r3, 47a7bde r2, 6525daa r1, 348c693 Dec 17)
 CONFIDENCE_TAIL = 200
 # Reference answer keys, each pinned to its HF commit; SADDLEBENCH_UMA_DIR reads a local export directory instead.
 # campaign-1p2 (default): the two-arm campaign (Sella + dimer arms, literature + OC20/OC22/LeMat/MP batteries) reconverged
