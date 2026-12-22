@@ -16,6 +16,17 @@ from saddlebench.reference.array_cache import geometry
 from saddlebench.reference.uma import confidence_sources
 
 THRESHOLDS = (0.20, 0.10, 0.05)
+
+
+def load_subset(path):
+    """Reference subset file written by the analyzer: JSON {"saddle_ids": [...], ...} or one saddle id per line."""
+    text = open(path).read()
+    if text.lstrip().startswith("{"):
+        data = json.loads(text)
+        return set(data["saddle_ids"])
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")}
+
+
 GEOMETRY_COLUMNS = ["geometry_path", "geometry_index"]
 
 
@@ -137,12 +148,16 @@ def dataset_label(parent_id, source):
 
 
 class UmaScoring:
-    def __init__(self, dataset, *, include_unconfident=False):
+    def __init__(self, dataset, *, include_unconfident=False, subset=None):
+        """subset: optional collection of reference saddle ids; only those are scored (a filtered reference saved from
+        the analyzer, `saddlebench analyze`). Recall is then over the subset."""
         self.dataset = dataset
         self.include_unconfident = include_unconfident
+        self.subset = None if subset is None else frozenset(subset)
         overlay = files("saddlebench.reference").joinpath("uma_aligned.csv").read_text()
         self.revision_digest = sha256(
-            (json.dumps(dataset.manifest, sort_keys=True) + overlay).encode()
+            (json.dumps(dataset.manifest, sort_keys=True) + overlay
+             + ("" if self.subset is None else "\0subset\0" + "\0".join(sorted(self.subset)))).encode()
         ).hexdigest()
         self.seeds = {row["minimum_id"]: row for row in dataset.table("seeds").to_pylist()}
         self.datasets = {
@@ -155,6 +170,8 @@ class UmaScoring:
         aligned = {(row["minimum_id"], row["saddle_id"]) for row in csv.DictReader(overlay.splitlines())}
         for row in dataset.table("reference").to_pylist():
             mid, sid = row["minimum_id"], row["saddle_id"]
+            if self.subset is not None and sid not in self.subset:
+                continue
             if (include_unconfident or confidence_sources(self.seeds[mid])) and row["barrier_eV"] < 1.0:
                 if (mid, sid) in aligned:
                     self.aligned_counts[mid] += 1

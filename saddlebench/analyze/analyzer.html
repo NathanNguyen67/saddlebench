@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaddleBench analyzer</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2330;--mute:#6b7383;--line:#e3e6ec;--accent:#2f5bd3;--found:#2f6fd6;--miss:#e07a2c;--soft:#eef2fb}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,select,input{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.1px}
+header .sub{color:var(--mute);font-size:13px}
+header .spacer{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:#fff;padding:5px 10px;cursor:pointer;color:var(--mute)}
+.seg button.on{background:var(--soft);color:var(--accent);font-weight:600}
+select{border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff}
+.layout{display:grid;grid-template-columns:272px 1fr;gap:0;min-height:calc(100% - 50px)}
+aside{border-right:1px solid var(--line);background:var(--panel);padding:14px 16px 40px;overflow:auto;height:calc(100vh - 50px);position:sticky;top:50px}
+aside h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute);margin:18px 0 8px;font-weight:600}
+aside h2:first-child{margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:#fff;cursor:pointer;font-size:13px;color:var(--mute)}
+.chip.on{border-color:var(--accent);color:var(--accent);background:var(--soft)}
+.range{display:flex;align-items:center;gap:6px}
+.range input{width:74px;border:1px solid var(--line);border-radius:6px;padding:4px 6px;background:#fff}
+.range span{color:var(--mute)}
+.hint{color:var(--mute);font-size:12px;margin-top:3px}
+label.tog{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
+label.tog small{color:var(--mute)}
+details summary{cursor:pointer;color:var(--mute);font-size:13px;margin-top:16px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:hover{filter:brightness(.97)}
+.actions{display:flex;gap:8px;margin-top:22px;flex-wrap:wrap}
+main{padding:18px 22px 60px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.headline{display:flex;align-items:baseline;gap:22px;flex-wrap:wrap}
+.big{font-size:30px;font-weight:700;letter-spacing:-.5px}
+.big small{font-size:15px;font-weight:500;color:var(--mute);margin-left:6px}
+.kv{color:var(--mute)}
+.kv b{color:var(--ink);font-weight:600}
+.bars{margin-top:12px;display:grid;grid-template-columns:minmax(120px,220px) 1fr 70px;gap:6px 12px;align-items:center}
+.bar{height:10px;background:#edf0f5;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:#aeb9cf;border-radius:6px}
+.bars .sel i{background:var(--found)}
+.bars .sel{font-weight:600}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.row2{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.row2 h3{margin:0;font-size:14px;font-weight:600}
+.legend{display:flex;gap:14px;color:var(--mute);font-size:12px;margin-left:auto}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+svg text{font:11px system-ui,sans-serif;fill:var(--mute)}
+.hbar{cursor:pointer}
+.hbar:hover rect{opacity:.85}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-weight:600;font-size:12px;color:var(--mute);text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;user-select:none}
+th.r,td.r{text-align:right}
+th .ar{opacity:.6}
+td{padding:7px 8px;border-bottom:1px solid #f0f2f6;white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f7f9fd}
+tbody tr.cur{background:var(--soft)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%}
+.dot.f{background:var(--found)}
+.dot.m{background:#fff;border:2px solid var(--miss)}
+.dots{display:inline-flex;gap:3px}
+.dots .dot{width:7px;height:7px}
+.dots .dot.m{border-width:1.5px;border-color:#c9ced8}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:5px;background:#f1f3f7;color:var(--mute);margin-right:3px}
+.muted{color:var(--mute)}
+.more{display:block;margin:12px auto 0}
+#drawer{position:fixed;top:0;right:0;width:min(560px,100vw);height:100%;background:var(--panel);border-left:1px solid var(--line);box-shadow:-8px 0 30px rgba(20,30,50,.08);transform:translateX(102%);transition:transform .18s ease;z-index:20;display:flex;flex-direction:column}
+#drawer.open{transform:none}
+#drawer .top{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+#drawer .top b{font-size:14px}
+#drawer .x{margin-left:auto;border:0;background:none;font-size:20px;cursor:pointer;color:var(--mute)}
+#drawer .body{padding:14px 16px;overflow:auto}
+#view{width:100%;height:340px;background:#fbfcfe;border:1px solid var(--line);border-radius:10px;display:block;cursor:grab;touch-action:none}
+.vctl{display:flex;align-items:center;gap:8px;margin:10px 0 4px;flex-wrap:wrap}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin-top:12px}
+.facts div:nth-child(odd){color:var(--mute)}
+.mlist{margin-top:12px}
+.mlist div{display:flex;align-items:center;gap:8px;padding:2px 0}
+.empty{color:var(--mute);padding:20px 0;text-align:center}
+code{background:#f1f3f7;border-radius:5px;padding:1px 5px;font-size:12.5px}
+.seed{border-top:1px solid #f0f2f6}
+.seed:first-child{border-top:0}
+.seedhead{display:grid;grid-template-columns:18px minmax(220px,1.4fr) 1fr 120px 90px;gap:12px;align-items:center;padding:9px 4px;cursor:pointer}
+.seedhead:hover{background:#f7f9fd}
+.seedhead .caret{color:var(--mute);transition:transform .15s}
+.seed.open .caret{transform:rotate(90deg)}
+.seedhead .nm b{font-weight:600}
+.sbar{height:8px;background:#f3e1d3;border-radius:5px;overflow:hidden}
+.sbar i{display:block;height:100%;background:var(--found)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px;padding:4px 4px 16px 34px}
+.tile{border:1px solid var(--line);border-radius:10px;overflow:hidden;cursor:pointer;background:#fff}
+.tile:hover{border-color:#b9c4dc}
+.tile canvas{display:block;width:100%;height:118px;background:#fbfcfe}
+.tile .cap{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.tile .cap .muted{margin-left:auto}
+.tile.m{border-color:#f0c9ab}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1d2330;color:#fff;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30;max-width:80vw}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>SaddleBench</h1>
+  <span class="sub" id="hdrsub"></span>
+  <span class="seg" id="tab" style="margin-left:8px"></span>
+  <span class="spacer"></span>
+  <label class="kv">Method <select id="method"></select></label>
+  <span class="kv">Match within</span>
+  <span class="seg" id="cut"></span>
+</header>
+<div class="layout">
+<aside>
+  <h2>Datasets</h2>
+  <div class="chips" id="f-ds"></div>
+  <h2>Barrier from the seed (eV)</h2>
+  <div class="range"><input id="f-b0" type="number" step="0.05" min="0" max="1"><span>to</span><input id="f-b1" type="number" step="0.05" min="0" max="1"></div>
+  <h2>Atoms that move &gt; 0.3 Å</h2>
+  <div class="range"><input id="f-m0" type="number" step="1" min="0"><span>to</span><input id="f-m1" type="number" step="1" min="0"></div>
+  <div class="hint">Seed → saddle. Large values are collective moves.</div>
+  <h2>Moving elements</h2>
+  <div class="chips" id="f-el"></div>
+  <div class="hint">Shows reactions where any selected element moves.</div>
+  <h2>Leave out</h2>
+  <div id="f-hide"></div>
+  <details id="moredet"><summary>More filters</summary>
+    <h2>Reverse barrier at least (eV)</h2>
+    <div class="range"><input id="f-rb" type="number" step="0.005" min="0"><span class="hint">saddle → product</span></div>
+    <h2>Participation ratio</h2>
+    <div class="range"><input id="f-p0" type="number" step="1" min="0"><span>to</span><input id="f-p1" type="number" step="1" min="0"></div>
+    <div class="hint">Effective number of atoms carrying the move.</div>
+    <h2>Largest atom move (Å)</h2>
+    <div class="range"><input id="f-d0" type="number" step="0.1" min="0"><span>to</span><input id="f-d1" type="number" step="0.1" min="0"></div>
+    <h2>Found by the reference campaign</h2>
+    <div class="chips" id="f-src"></div>
+    <h2>Seed or structure</h2>
+    <input id="f-q" type="search" placeholder="case id or structure name" style="width:100%;border:1px solid var(--line);border-radius:6px;padding:5px 8px">
+  </details>
+  <div class="actions">
+    <button class="btn primary" id="save">Save subset</button>
+    <button class="btn" id="csv">Export CSV</button>
+    <button class="btn" id="reset">Reset</button>
+  </div>
+  <div class="hint" id="savehint" style="margin-top:8px"></div>
+</aside>
+<main>
+  <section class="card">
+    <div class="headline">
+      <div class="big" id="hl"></div>
+      <div class="kv" id="hl2"></div>
+    </div>
+    <div class="bars" id="cmp"></div>
+  </section>
+  <div id="v-rx">
+  <section class="card">
+    <div class="row2"><h3>Where</h3><select id="by"></select>
+      <div class="legend"><span><i style="background:var(--found)"></i>found</span><span><i style="background:var(--miss)"></i>missed</span></div></div>
+    <svg id="hist" width="100%" height="180"></svg>
+    <div class="hint">Click a bar to keep only that range. Bars show reactions in the current filter.</div>
+  </section>
+  <section class="card">
+    <div class="row2"><h3 id="listtitle">Reactions</h3>
+      <span class="seg" id="show"></span>
+    </div>
+    <table><thead id="thead"></thead><tbody id="tbody"></tbody></table>
+    <div class="empty" id="empty" hidden>Nothing matches these filters.</div>
+    <button class="btn more" id="morebtn" hidden>Show more</button>
+  </section>
+  </div>
+  <div id="v-seeds" hidden>
+  <section class="card">
+    <div class="row2"><h3 id="seedtitle">Seeds</h3><span class="muted" style="font-size:12px">Most missed first. Click a seed to see its reactions.</span></div>
+    <div id="seedlist"></div>
+  </section>
+  </div>
+</main>
+</div>
+<div id="drawer"><div class="top"><b id="dtitle"></b><span class="muted" id="dsub"></span><button class="x" id="dclose" title="Close">×</button></div>
+  <div class="body">
+    <canvas id="view"></canvas>
+    <div class="vctl"><span class="seg" id="frame"></span><button class="btn" id="play">Play</button><label class="tog" style="margin:0"><input type="checkbox" id="trace" checked> paths</label><label class="tog" style="margin:0"><input type="checkbox" id="near" checked> zoom to the move</label></div>
+    <div class="hint">Drag to rotate, scroll to zoom. Coloured atoms move more than 0.1 Å. Dashed circle: where the atom starts (seed); solid circle: where it ends (product); dot: the saddle.</div>
+    <div class="facts" id="facts"></div>
+    <div class="mlist" id="mlist"></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+const DATA = /*__SADDLEBENCH_DATA__*/null;
+(function(){
+"use strict";
+const $=s=>document.querySelector(s);
+const R=DATA.refs, C=DATA.cases, M=DATA.meta.methods, N=R.sid.length;
+const fmt=(x,d=2)=>x==null?"–":Number(x).toFixed(d);
+const pct=x=>isFinite(x)?(100*x).toFixed(1)+"%":"–";
+const int=x=>x.toLocaleString();
+const DSL={lit_oc20:"Literature surfaces (metal)",lit_oc22:"Literature surfaces (oxide)",lit_bulk:"Literature bulk",lit_battery:"Literature batteries",oc20:"OC20",oc22:"OC22",lemat:"LeMat-Bulk",mp20bat:"MP batteries"};
+const FLAG={near_null:["Near-null barrier","barrier < 0.02 eV"],shallow_product:["Shallow product","reverse barrier < 25 meV"],collective:["Collective moves","≥ 10 atoms move, participation ≥ 10"],previously_excluded:["Previously excluded saddles","an older rule excluded this saddle"],metastable_seed:["Metastable seeds","seed has a < 25 meV exit downhill"]};
+const kT=DATA.meta.kT_eV;
+const W=R.b.map(b=>Math.exp(-b/kT));
+const ds=R.case.map(c=>C[c].dataset);
+// ---------- state
+const S={method:M.length?0:-1,cut:1,show:"missed",by:"b",sort:{k:"b",d:1},limit:150,sel:-1};
+const F0=()=>({ds:new Set(),b0:"",b1:"",m0:"",m1:"",el:new Set(),hide:new Set(),rb:"",p0:"",p1:"",d0:"",d1:"",src:new Set(),q:""});
+let F=F0();
+// ---------- header + controls
+$("#hdrsub").textContent=`${DATA.meta.model} · ${int(N)} reference saddles on ${Object.keys(C).length} seeds`+(DATA.meta.subset?` · subset ${DATA.meta.subset}`:"");
+const msel=$("#method");
+if(!M.length){msel.innerHTML="<option>no method scored</option>";msel.disabled=true}
+else M.forEach((m,i)=>msel.add(new Option(m.label,i)));
+msel.onchange=()=>{S.method=+msel.value;render()};
+function seg(el,items,get,set){el.innerHTML="";items.forEach(([v,l])=>{const b=document.createElement("button");b.textContent=l;b.onclick=()=>{set(v);render()};b.dataset.v=v;el.append(b)});el._sync=()=>[...el.children].forEach(b=>b.classList.toggle("on",b.dataset.v==String(get())))}
+seg($("#cut"),[[1,"0.20 Å"],[2,"0.10 Å"],[3,"0.05 Å"]],()=>S.cut,v=>S.cut=+v);
+seg($("#show"),[["missed","Missed"],["found","Found"],["all","All"]],()=>S.show,v=>{S.show=v;S.limit=150});
+const BY={b:["Barrier (eV)",i=>R.b[i],[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]],mv:["Atoms that move > 0.3 Å",i=>R.mv[i],[0,1,2,3,4,6,10,20,1e9]],pr:["Participation ratio",i=>R.pr[i],[0,1.5,2,3,5,10,20,1e9]],rb:["Reverse barrier (eV)",i=>R.rb[i],[0,.025,.05,.1,.2,.5,1,1e9]],dmax:["Largest atom move (Å)",i=>R.dmax[i],[0,.3,.5,1,1.5,2,3,1e9]],ds:["Dataset",i=>ds[i],null],el:["Moving element",i=>R.el[i],null],src:["Found by",i=>R.src[i],null]};
+for(const k in BY)$("#by").add(new Option(BY[k][0],k));
+$("#by").onchange=e=>{S.by=e.target.value;render()};
+// dataset chips
+const dsets=[...new Set(ds)].sort();
+chips($("#f-ds"),dsets.map(d=>[d,DSL[d]||d]),F.ds);
+// element chips: elements that move, by frequency
+const ec={};R.el.forEach(es=>es.forEach(e=>ec[e]=(ec[e]||0)+1));
+chips($("#f-el"),Object.keys(ec).sort((a,b)=>ec[b]-ec[a]).slice(0,16).map(e=>[e,e]),F.el);
+chips($("#f-src"),[["campaign","Two-arm campaign"],["hot","uma-s-1p2 hot start"]],F.src);
+function chips(el,items,set){el.innerHTML="";items.forEach(([v,l])=>{const b=document.createElement("button");b.className="chip";b.textContent=l;b.dataset.v=v;b.onclick=()=>{const s=chipSet(el);s.has(v)?s.delete(v):s.add(v);render()};el.append(b)});el._sync=()=>[...el.children].forEach(b=>b.classList.toggle("on",chipSet(el).has(b.dataset.v)))}
+function chipSet(el){return {"f-ds":F.ds,"f-el":F.el,"f-src":F.src}[el.id]}
+// leave-out toggles with live counts
+const hideEl=$("#f-hide");
+Object.entries(FLAG).forEach(([k,[l,h]])=>{const n=R.flags.reduce((a,f)=>a+(f.includes(k)?1:0),0);if(!n)return;const lab=document.createElement("label");lab.className="tog";lab.innerHTML=`<input type="checkbox" data-k="${k}"> <span>${l} <small>${int(n)}</small></span>`;lab.title=h;lab.querySelector("input").onchange=e=>{e.target.checked?F.hide.add(k):F.hide.delete(k);render()};hideEl.append(lab)});
+const inputs={b0:"#f-b0",b1:"#f-b1",m0:"#f-m0",m1:"#f-m1",rb:"#f-rb",p0:"#f-p0",p1:"#f-p1",d0:"#f-d0",d1:"#f-d1",q:"#f-q"};
+for(const k in inputs)$(inputs[k]).addEventListener("input",e=>{F[k]=e.target.value.trim();S.limit=150;render()});
+$("#reset").onclick=()=>{F=F0();for(const k in inputs)$(inputs[k]).value="";hideEl.querySelectorAll("input").forEach(x=>x.checked=false);S.limit=150;render()};
+// ---------- filtering
+const num=v=>v===""?null:Number(v);
+function pass(i,skip){
+  if(F.ds.size&&!F.ds.has(ds[i]))return false;
+  const b=R.b[i],b0=num(F.b0),b1=num(F.b1);if(b0!=null&&b<b0||b1!=null&&b>=b1)return false;
+  const m=R.mv[i],m0=num(F.m0),m1=num(F.m1);if(m0!=null&&m<m0||m1!=null&&m>m1)return false;
+  if(F.el.size&&!R.el[i].some(e=>F.el.has(e)))return false;
+  for(const k of F.hide)if(R.flags[i].includes(k))return false;
+  const rb=num(F.rb);if(rb!=null&&(R.rb[i]==null||R.rb[i]<rb))return false;
+  const p0=num(F.p0),p1=num(F.p1);if(p0!=null&&R.pr[i]<p0||p1!=null&&R.pr[i]>p1)return false;
+  const d0=num(F.d0),d1=num(F.d1);if(d0!=null&&R.dmax[i]<d0||d1!=null&&R.dmax[i]>d1)return false;
+  if(F.src.size&&!F.src.has(R.src[i]))return false;
+  if(F.q){const q=F.q.toLowerCase();if(!R.case[i].toLowerCase().includes(q)&&!C[R.case[i]].parent.toLowerCase().includes(q))return false}
+  return true}
+const found=(i,mi)=>mi>=0&&R.found[i][mi]>=S.cut;
+const ran=(i,mi)=>mi>=0&&R.found[i][mi]>=0;
+// ---------- render
+let IDX=[];
+function render(){
+  ["#cut","#show","#f-ds","#f-el","#f-src"].forEach(s=>$(s)._sync&&$(s)._sync());
+  IDX=[];for(let i=0;i<N;i++)if(pass(i))IDX.push(i);
+  headline();compare();
+  $("#v-rx").hidden=S.tab!="rx";$("#v-seeds").hidden=S.tab!="seeds";$("#tab")._sync();
+  if(S.tab=="rx"){hist();table()}else seedsView();
+  $("#savehint").textContent=filtersActive()?`${int(IDX.length)} reactions in this subset`:"";
+}
+S.tab="rx";
+seg($("#tab"),[["rx","Reactions"],["seeds","Seeds"]],()=>S.tab,v=>{S.tab=v});
+function seedsView(){
+  const mi=S.method,by=new Map();
+  for(const i of IDX){if(mi>=0&&!ran(i,mi))continue;const k=R.case[i];if(!by.has(k))by.set(k,[]);by.get(k).push(i)}
+  const rows=[...by.entries()].map(([k,is])=>{const f=is.filter(i=>found(i,mi)).length;return{k,is,f,m:is.length-f}}).sort((a,b)=>b.m-a.m||a.f/a.is.length-b.f/b.is.length||a.k.localeCompare(b.k));
+  $("#seedtitle").textContent=`Seeds (${rows.length})`;
+  const el=$("#seedlist");el.innerHTML="";
+  if(!rows.length){el.innerHTML='<div class="empty">Nothing matches these filters.</div>';return}
+  rows.forEach(r=>{const c=C[r.k];const d=document.createElement("div");d.className="seed"+(S.openSeed==r.k?" open":"");
+    d.innerHTML=`<div class="seedhead"><span class="caret">▸</span><span class="nm"><b>${r.k}</b> <span class="muted">${esc(short(c.parent))}</span></span><span class="muted">${esc(DSL[c.dataset]||c.dataset)}</span><span class="sbar" title="${r.f} found, ${r.m} missed"><i style="width:${(100*r.f/r.is.length).toFixed(1)}%"></i></span><span class="num">${mi<0?r.is.length:`${r.f} / ${r.is.length}`}</span></div>`;
+    d.querySelector(".seedhead").onclick=()=>{S.openSeed=S.openSeed==r.k?null:r.k;seedsView()};
+    el.append(d);
+    if(S.openSeed==r.k){const g=document.createElement("div");g.className="grid";d.append(g);
+      r.is.slice().sort((a,b)=>(found(a,mi)-found(b,mi))||R.b[a]-R.b[b]).forEach(i=>{const t=document.createElement("div");const hit=found(i,mi);t.className="tile"+(mi>=0&&!hit?" m":"");
+        t.innerHTML=`<canvas></canvas><div class="cap">${mi<0?"":hit?'<span class="dot f"></span>':'<span class="dot m"></span>'}<b>${fmt(R.b[i],3)} eV</b><span class="muted">${R.el[i].join(" ")||"–"} · ${R.mv[i]}</span></div>`;
+        t.title=`${R.sid[i]}: barrier ${fmt(R.b[i],3)} eV, ${R.mv[i]} atoms move > 0.3 Å`;
+        t.onclick=()=>openDetail(i);g.append(t);const cv2=t.querySelector("canvas");cv2._i=i;thumbQ.observe(cv2)})}});
+}
+let thumbJobs=[],thumbRaf=0;
+const thumbQ={observe(cvs){thumbJobs.push(cvs);if(!thumbRaf)thumbRaf=requestAnimationFrame(thumbRun)}};
+function thumbRun(){thumbRaf=0;const t0=performance.now();while(thumbJobs.length&&performance.now()-t0<24){const cvs=thumbJobs.shift();if(!cvs.isConnected)continue;
+  const i=cvs._i,r=cvs.getBoundingClientRect(),dp=window.devicePixelRatio||1;cvs.width=Math.round(r.width*dp);cvs.height=Math.round(r.height*dp);const x=cvs.getContext("2d");x.setTransform(dp,0,0,dp,0,0);const rot=orientOf(i);scene(x,r.width,r.height,i,{t:1,rot,near:true,trace:true,fit:fitOf(i,rot,true)})}
+  if(thumbJobs.length)thumbRaf=requestAnimationFrame(thumbRun)}
+function filtersActive(){return F.ds.size||F.el.size||F.hide.size||F.src.size||["b0","b1","m0","m1","rb","p0","p1","d0","d1","q"].some(k=>F[k]!=="")}
+function stats(mi,set){let f=0,n=0,w=0,wf=0;for(const i of (set||IDX)){if(!ran(i,mi))continue;n++;const h=found(i,mi);f+=h;w+=W[i];if(h)wf+=W[i]}return {f,n,r:n?f/n:NaN,rw:w?wf/w:NaN}}
+function headline(){
+  const n=IDX.length;
+  if(S.method<0){$("#hl").innerHTML=`${int(n)}<small>reference saddles</small>`;$("#hl2").textContent="No method scored: run with --submission-dir or keep the baseline.";return}
+  const s=stats(S.method),skip=n-s.n;
+  $("#hl").innerHTML=`${pct(s.r)}<small>found · ${int(s.f)} of ${int(s.n)}</small>`;
+  $("#hl2").innerHTML=`Rate-weighted <b>${pct(s.rw)}</b> <span class="muted">(exp(−E<sub>b</sub>/kT), 423 K: the fast escapes count most)</span>`+(skip?`<br><span class="muted">${int(skip)} reactions are on seeds this method did not run and are left out.</span>`:"");
+}
+function compare(){
+  const el=$("#cmp");el.innerHTML="";if(M.length<2)return;
+  const common=IDX.filter(i=>M.every((m,mi)=>ran(i,mi)));
+  if(common.length<IDX.length)el.insertAdjacentHTML("beforeend",`<div class="muted" style="grid-column:1/-1;font-size:12px">Side by side on the ${int(common.length)} reactions every method ran on</div>`);
+  M.map((m,mi)=>[m,mi,stats(mi,common)]).sort((a,b)=>(b[2].r||0)-(a[2].r||0)).forEach(([m,mi,s])=>{
+    const sel=mi==S.method?" sel":"";
+    el.insertAdjacentHTML("beforeend",`<div class="${sel}">${esc(m.label)}</div><div class="bar${sel}"><i style="width:${(100*(s.r||0)).toFixed(1)}%"></i></div><div class="num${sel}">${pct(s.r)}</div>`)});
+}
+function bins(){
+  const [,get,edges]=BY[S.by];const out=[];
+  if(edges){for(let k=0;k<edges.length-1;k++)out.push({lo:edges[k],hi:edges[k+1],label:edges[k+1]>=1e8?`≥ ${edges[k]}`:`${edges[k]}–${edges[k+1]}`,f:0,m:0});
+    for(const i of IDX){if(S.method>=0&&!ran(i,S.method))continue;const v=get(i);if(v==null)continue;const b=out.find(o=>v>=o.lo&&v<o.hi)||(v>=out[out.length-1].lo?out[out.length-1]:null);if(!b)continue;found(i,S.method)?b.f++:b.m++}
+    return out.filter((o,k)=>o.f+o.m>0||k<out.length-1&&out.slice(k+1).some(x=>x.f+x.m))}
+  const map=new Map();for(const i of IDX){if(S.method>=0&&!ran(i,S.method))continue;let v=get(i);for(const x of (Array.isArray(v)?v:[v])){if(!map.has(x))map.set(x,{key:x,label:S.by=="ds"?(DSL[x]||x):S.by=="src"?(x=="hot"?"hot start":"campaign"):x,f:0,m:0});found(i,S.method)?map.get(x).f++:map.get(x).m++}}
+  return [...map.values()].sort((a,b)=>b.f+b.m-a.f-a.m).slice(0,14)}
+function hist(){
+  const svg=$("#hist"),bs=bins(),w=svg.clientWidth||800,h=180,pad=34,top=8,bot=34;
+  if(!bs.length){svg.innerHTML=`<text x="${w/2}" y="90" text-anchor="middle">No reactions in this filter</text>`;return}
+  const mx=Math.max(...bs.map(b=>b.f+b.m)),bw=(w-pad-8)/bs.length,y=v=>top+(h-top-bot)*(1-v/mx);
+  let s=`<line x1="${pad}" x2="${w-4}" y1="${h-bot}" y2="${h-bot}" stroke="#d9dde5"/>`;
+  [0,.5,1].forEach(t=>{const v=Math.round(mx*t);s+=`<text x="${pad-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`});
+  bs.forEach((b,k)=>{const x=pad+k*bw+bw*.12,bwi=bw*.76,yf=y(b.f),ym=y(b.f+b.m);
+    const r=b.f/(b.f+b.m||1);
+    s+=`<g class="hbar" data-k="${k}"><title>${esc(String(b.label))}: ${b.f} found, ${b.m} missed (${pct(r)} found)</title><rect x="${pad+k*bw}" y="${top}" width="${bw}" height="${h-top-bot}" fill="transparent"/>`+
+       `<rect x="${x}" y="${yf}" width="${bwi}" height="${h-bot-yf}" fill="var(--found)" rx="2"/><rect x="${x}" y="${ym}" width="${bwi}" height="${Math.max(0,yf-ym)}" fill="var(--miss)" rx="2"/>`+
+       `<text x="${x+bwi/2}" y="${h-bot+14}" text-anchor="middle">${esc(String(b.label))}</text><text x="${x+bwi/2}" y="${h-bot+27}" text-anchor="middle" style="fill:#9aa2b1">${S.method>=0?pct(r):""}</text></g>`});
+  svg.innerHTML=s;
+  svg.querySelectorAll(".hbar").forEach(g=>g.onclick=()=>{const b=bs[+g.dataset.k];applyBin(b)});
+}
+function applyBin(b){
+  const k=S.by;
+  if(k=="b"){F.b0=String(b.lo);F.b1=b.hi>=1e8?"":String(b.hi);$("#f-b0").value=F.b0;$("#f-b1").value=F.b1}
+  else if(k=="mv"){F.m0=String(b.lo);F.m1=b.hi>=1e8?"":String(b.hi-1);$("#f-m0").value=F.m0;$("#f-m1").value=F.m1}
+  else if(k=="pr"){F.p0=String(b.lo);F.p1=b.hi>=1e8?"":String(b.hi);$("#f-p0").value=F.p0;$("#f-p1").value=F.p1;$("#moredet").open=true}
+  else if(k=="dmax"){F.d0=String(b.lo);F.d1=b.hi>=1e8?"":String(b.hi);$("#f-d0").value=F.d0;$("#f-d1").value=F.d1;$("#moredet").open=true}
+  else if(k=="rb"){F.rb=String(b.lo);$("#f-rb").value=F.rb;$("#moredet").open=true}
+  else if(k=="ds"){F.ds=new Set([b.key])}
+  else if(k=="el"){F.el=new Set([b.key])}
+  else if(k=="src"){F.src=new Set([b.key])}
+  S.limit=150;render();toast("Filter added: "+BY[k][0]+" "+b.label)}
+const COLS=[["st","",""],["case","Seed",""],["b","Barrier","r"],["rb","Reverse","r"],["mv","Movers","r"],["pr","PR","r"],["el","Moving",""],["fl","Notes",""],["oth","Other methods",""]];
+function table(){
+  const mi=S.method;let rows=IDX.filter(i=>S.show=="all"||mi<0||ran(i,mi)&&(S.show=="found")==found(i,mi));
+  $("#listtitle").textContent=(S.show=="missed"&&mi>=0?"Missed reactions":S.show=="found"&&mi>=0?"Found reactions":"Reactions")+` (${int(rows.length)})`;
+  const k=S.sort.k,d=S.sort.d,key={case:i=>R.case[i],b:i=>R.b[i],rb:i=>R.rb[i]??-1,mv:i=>R.mv[i],pr:i=>R.pr[i],el:i=>R.el[i].join(),oth:i=>-R.found[i].filter((t,j)=>j!=mi&&t>=S.cut).length,st:i=>found(i,mi)?1:0,fl:i=>R.flags[i].length}[k]||(i=>R.b[i]);
+  rows.sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:a-b)*d});
+  $("#thead").innerHTML="<tr>"+COLS.map(([c,l,cl])=>`<th class="${cl}" data-k="${c}">${l}${S.sort.k==c?` <span class="ar">${d>0?"▲":"▼"}</span>`:""}</th>`).join("")+"</tr>";
+  $("#thead").querySelectorAll("th").forEach(th=>th.onclick=()=>{const c=th.dataset.k;S.sort=S.sort.k==c?{k:c,d:-S.sort.d}:{k:c,d:1};table()});
+  const others=M.map((m,j)=>j).filter(j=>j!=mi);
+  const html=rows.slice(0,S.limit).map(i=>{
+    const st=mi<0||!ran(i,mi)?'<span class="muted" title="method did not run on this seed">·</span>':found(i,mi)?'<span class="dot f" title="found"></span>':'<span class="dot m" title="missed"></span>';
+    const oth=others.map(j=>!ran(i,j)?`<span class="dot" style="background:#f0f2f6" title="${esc(M[j].label)}: did not run on this seed"></span>`:`<span class="dot ${R.found[i][j]>=S.cut?"f":"m"}" title="${esc(M[j].label)}: ${R.found[i][j]>=S.cut?"found":"missed"}"></span>`).join("");
+    const fl=R.flags[i].filter(f=>f!="order_unverified").map(f=>`<span class="tag">${(FLAG[f]||[f])[0].replace(/ (barrier|product|moves|saddles|seeds)$/,"").toLowerCase()}</span>`).join("");
+    return `<tr data-i="${i}" class="${i==S.sel?"cur":""}"><td>${st}</td><td title="${esc(C[R.case[i]].parent)}">${R.case[i]} <span class="muted">${esc(short(C[R.case[i]].parent))}</span></td><td class="r">${fmt(R.b[i],3)}</td><td class="r">${fmt(R.rb[i],3)}</td><td class="r">${R.mv[i]}</td><td class="r">${fmt(R.pr[i],1)}</td><td>${R.el[i].join(" ")}</td><td>${fl}</td><td><span class="dots">${oth}</span></td></tr>`}).join("");
+  $("#tbody").innerHTML=html;$("#empty").hidden=rows.length>0;
+  const mb=$("#morebtn");mb.hidden=rows.length<=S.limit;mb.textContent=`Show more (${int(rows.length-S.limit)} left)`;
+  $("#tbody").querySelectorAll("tr").forEach(tr=>tr.onclick=()=>openDetail(+tr.dataset.i));
+}
+$("#morebtn").onclick=()=>{S.limit+=300;table()};
+function short(p){return p.replace(/_v2026\d+.*$|_pv2026\d+.*$|_un2026\d+.*$/,"").replace(/^[a-z_0-9]+:/,"")}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),2200)}
+// ---------- save / export
+function describe(){const d=[];if(F.ds.size)d.push("datasets "+[...F.ds].join(","));if(F.b0||F.b1)d.push(`barrier ${F.b0||0}–${F.b1||1} eV`);if(F.m0||F.m1)d.push(`movers ${F.m0||0}–${F.m1||"∞"}`);if(F.el.size)d.push("moving "+[...F.el].join(","));if(F.hide.size)d.push("without "+[...F.hide].join(","));if(F.rb)d.push(`reverse ≥ ${F.rb} eV`);if(F.p0||F.p1)d.push(`PR ${F.p0||0}–${F.p1||"∞"}`);if(F.d0||F.d1)d.push(`max move ${F.d0||0}–${F.d1||"∞"} Å`);if(F.src.size)d.push("source "+[...F.src].join(","));if(F.q)d.push(`seed ~ "${F.q}"`);return d.join("; ")||"all reference saddles"}
+function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+$("#save").onclick=()=>{
+  const name="saddlebench_subset.json";
+  download(name,JSON.stringify({description:describe(),count:IDX.length,reference:DATA.meta.reference,model:DATA.meta.model,source:DATA.meta.source,created:new Date().toISOString(),filters:{...F,ds:[...F.ds],el:[...F.el],hide:[...F.hide],src:[...F.src]},saddle_ids:IDX.map(i=>R.sid[i])},null,1),"application/json");
+  $("#savehint").innerHTML=`Saved ${int(IDX.length)} reactions. Re-score on them:<br><code>saddlebench score --dataset ${DATA.meta.scope||"all"} --submission-dir YOUR_DIR --references ${name}</code>`};
+$("#csv").onclick=()=>{const mi=S.method;const head=["case_id","structure","saddle_id","barrier_eV","reverse_barrier_eV","product_vs_seed_eV","movers_0p3A","participation","max_move_A","moving_elements","notes","source",...M.map(m=>"found_"+m.id)];
+  const lines=[head.join(",")].concat(IDX.map(i=>[R.case[i],C[R.case[i]].parent,R.sid[i],R.b[i],R.rb[i]??"",R.pe[i]??"",R.mv[i],R.pr[i],R.dmax[i],R.el[i].join(" "),R.flags[i].join(" "),R.src[i],...M.map((m,j)=>R.found[i][j]<0?"":R.found[i][j]>=S.cut?1:0)].join(",")));
+  download("saddlebench_reactions.csv",lines.join("\n"),"text/csv")};
+// ---------- detail + viewer
+const CPK={H:"#e8e8e8",Li:"#cc80ff",C:"#5a5a5a",N:"#3050f8",O:"#ff3d3d",F:"#90e050",Na:"#ab5cf2",Mg:"#8aff00",Al:"#bfa6a6",Si:"#f0c8a0",P:"#ff8000",S:"#e6c619",Cl:"#1ff01f",K:"#8f40d4",Ca:"#3dff00",Ti:"#bfc2c7",V:"#a6a6ab",Cr:"#8a99c7",Mn:"#9c7ac7",Fe:"#e06633",Co:"#f090a0",Ni:"#50d050",Cu:"#c88033",Zn:"#7d80b0",Sr:"#00ff00",Zr:"#94e0e0",Mo:"#54b5b5",Ru:"#248f8f",Rh:"#0a7d8c",Pd:"#006985",Ag:"#c0c0c0",Pt:"#d0d0e0",Au:"#ffd123",Ir:"#175487",Os:"#266696",Nb:"#73c2c9",Sn:"#668080",La:"#70d4ff",Ce:"#ffffc7",Ba:"#00c900",Ga:"#c28f8f",Ge:"#668f8f",Se:"#ffa100",Br:"#a62929",Y:"#94ffff",W:"#2194d6",Ta:"#4da6ff",Hf:"#4dc2ff",Sc:"#e6e6e6",Bi:"#9e4fb5",Sb:"#9e63b5",In:"#a67573",Cd:"#ffd98f",Te:"#d47a00",I:"#940094",Cs:"#57178f",Rb:"#702eb0",B:"#ffb5b5",Be:"#c2ff00"};
+const SYM=["X","H","He","Li","Be","B","C","N","O","F","Ne","Na","Mg","Al","Si","P","S","Cl","Ar","K","Ca","Sc","Ti","V","Cr","Mn","Fe","Co","Ni","Cu","Zn","Ga","Ge","As","Se","Br","Kr","Rb","Sr","Y","Zr","Nb","Mo","Tc","Ru","Rh","Pd","Ag","Cd","In","Sn","Sb","Te","I","Xe","Cs","Ba","La","Ce","Pr","Nd","Pm","Sm","Eu","Gd","Tb","Dy","Ho","Er","Tm","Yb","Lu","Hf","Ta","W","Re","Os","Ir","Pt","Au","Hg","Tl","Pb","Bi"];
+const RAD={H:.31,Li:1.28,C:.76,N:.71,O:.66,F:.57,Na:1.66,Mg:1.41,Al:1.21,Si:1.11,P:1.07,S:1.05,Cl:1.02,K:2.03,Ca:1.76,Ti:1.6,V:1.53,Cr:1.39,Mn:1.39,Fe:1.32,Co:1.26,Ni:1.24,Cu:1.32,Zn:1.22,Sr:1.95,Zr:1.75,Mo:1.54,Ru:1.46,Rh:1.42,Pd:1.39,Ag:1.45,Pt:1.36,Au:1.36,La:2.07,Ce:2.04,Ba:2.15};
+const V={i:-1,frame:1,t:1,rot:[[1,0,0],[0,1,0],[0,0,1]],zoom:1,playing:false,raf:0};
+const cv=$("#view"),ctx=cv.getContext("2d");
+seg($("#frame"),[[0,"Seed"],[1,"Saddle"],[2,"Product"]],()=>V.frame,v=>{V.frame=+v;V.t=V.frame;V.playing=false;$("#play").textContent="Play"});
+$("#frame").querySelectorAll("button").forEach(b=>b.onclick=()=>{V.frame=+b.dataset.v;V.t=V.frame;V.playing=false;$("#play").textContent="Play";$("#frame")._sync();draw()});
+$("#dclose").onclick=()=>{history.replaceState(null,"",location.pathname+location.search);$("#drawer").classList.remove("open");V.playing=false;S.sel=-1;table()};
+document.addEventListener("keydown",e=>{if(e.key=="Escape"&&$("#drawer").classList.contains("open"))$("#dclose").onclick()});
+$("#play").onclick=()=>{V.playing=!V.playing;$("#play").textContent=V.playing?"Pause":"Play";if(V.playing){V.t0=performance.now();loop()}};
+$("#trace").onchange=draw;$("#near").onchange=()=>{fit();draw()};
+function loop(){if(!V.playing)return;const p=((performance.now()-V.t0)/2400)%2;V.t=p<1?p*2:4-p*2;V.frame=V.t<.5?0:V.t<1.5?1:2;$("#frame")._sync();draw();V.raf=requestAnimationFrame(loop)}
+function openDetail(i){
+  if(location.hash!=="#r="+R.sid[i])history.replaceState(null,"","#r="+R.sid[i]);
+  S.sel=i;table();const c=C[R.case[i]];V.i=i;V.frame=1;V.t=1;V.playing=false;$("#play").textContent="Play";$("#frame")._sync();
+  $("#dtitle").textContent=R.case[i];$("#dsub").textContent=c.parent;
+  const mi=S.method,rate=W[i]/Math.max(...IDX.map(j=>W[j]));
+  const rows=[["Barrier",fmt(R.b[i],3)+" eV"],["Reverse barrier",R.rb[i]==null?"–":fmt(R.rb[i],3)+" eV"],["Product vs seed",R.pe[i]==null?"–":fmt(R.pe[i],3)+" eV"],["Atoms moving > 0.3 Å",R.mv[i]],["Participation ratio",fmt(R.pr[i],1)],["Largest move",fmt(R.dmax[i],2)+" Å"],["Moving elements",R.el[i].join(" ")],["Notes",R.flags[i].map(f=>(FLAG[f]||[f=="order_unverified"?"Hessian not checked":f])[0]).join(", ")||"–"],["Found by (reference)",R.src[i]=="hot"?"uma-s-1p2 hot start":"two-arm campaign"],["Saddle id",`<code>${R.sid[i]}</code>`]];
+  $("#facts").innerHTML=rows.map(([a,b])=>`<div>${a}</div><div>${b}</div>`).join("");
+  $("#mlist").innerHTML=M.length?"<div class='muted' style='margin-bottom:4px'>Methods at "+["","0.20","0.10","0.05"][S.cut]+" Å</div>"+M.map((m,j)=>`<div><span class="dot ${R.found[i][j]>=S.cut?"f":"m"}" ${R.found[i][j]<0?'style="background:#f0f2f6;border:0"':""}></span>${esc(m.label)} <span class="muted">${R.found[i][j]<0?"did not run on this seed":R.found[i][j]?"within "+["","0.20","0.10","0.05"][R.found[i][j]]+" Å":"not found"}</span></div>`).join(""):"";
+  $("#drawer").classList.add("open");
+  requestAnimationFrame(()=>{size();orient();fit();draw()});
+}
+function size(){const r=cv.getBoundingClientRect(),d=window.devicePixelRatio||1;cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);ctx.setTransform(d,0,0,d,0,0)}
+window.addEventListener("resize",()=>{if(V.i>=0){size();draw()}render()});
+function atomsOf(i,t){
+  const c=C[R.case[i]],P=c.pos,n=c.n,vi=R.vi[i],vs=R.vs[i],vp=R.vp[i],mov=new Map();
+  vi.forEach((a,k)=>mov.set(a,k));
+  const lerp=(a,b,t)=>a+(b-a)*t,out=[];
+  let cx=0,cy=0,cz=0;vi.forEach(a=>{cx+=P[3*a];cy+=P[3*a+1];cz+=P[3*a+2]});const nv=Math.max(vi.length,1);cx/=nv;cy/=nv;cz/=nv;
+  if(!vi.length){for(let a=0;a<n;a++){cx+=P[3*a]/n;cy+=P[3*a+1]/n;cz+=P[3*a+2]/n}}
+  const cell=c.cell,inv=c._inv||(c._inv=inv3(cell));
+  for(let a=0;a<n;a++){
+    const f=mulv([P[3*a]-cx,P[3*a+1]-cy,P[3*a+2]-cz],inv).map(v=>v-Math.round(v)),d=mulv(f,cell),x=cx+d[0],y=cy+d[1],z=cz+d[2];
+    const k=mov.get(a),el=SYM[c.Z[a]]||"X";
+    let s0=[x,y,z],s1=s0,s2=s0;
+    if(k!==undefined){s1=[x+vs[3*k],y+vs[3*k+1],z+vs[3*k+2]];s2=vp?[x+vp[3*k],y+vp[3*k+1],z+vp[3*k+2]]:s1}
+    const p=t<=1?[0,1,2].map(j=>lerp(s0[j],s1[j],t)):[0,1,2].map(j=>lerp(s1[j],s2[j],t-1));
+    out.push({p,el,mov:k!==undefined,s0,s1,s2,dist:Math.hypot(d[0],d[1],d[2])});
+  }
+  return {atoms:out,center:[cx,cy,cz]}}
+function inv3(m){const[a,b,c]=m[0],[d,e,f]=m[1],[g,h,i]=m[2];const A=e*i-f*h,B=-(d*i-f*g),Cc=d*h-e*g,det=a*A+b*B+c*Cc;return[[A/det,-(b*i-c*h)/det,(b*f-c*e)/det],[B/det,(a*i-c*g)/det,-(a*f-c*d)/det],[Cc/det,-(a*h-b*g)/det,(a*e-b*d)/det]]}
+function mulv(v,m){return[v[0]*m[0][0]+v[1]*m[1][0]+v[2]*m[2][0],v[0]*m[0][1]+v[1]*m[1][1]+v[2]*m[2][1],v[0]*m[0][2]+v[1]*m[1][2]+v[2]*m[2][2]]}
+const rotp=(r,p)=>[r[0][0]*p[0]+r[0][1]*p[1]+r[0][2]*p[2],r[1][0]*p[0]+r[1][1]*p[1]+r[1][2]*p[2],r[2][0]*p[0]+r[2][1]*p[1]+r[2][2]*p[2]];
+function orientOf(i){ // view perpendicular to the largest single-atom move
+  const vs=R.vs[i];let m=[0,0,0];for(let k=0;k<vs.length;k+=3){const s=vs[k]*vs[k]+vs[k+1]*vs[k+1]+vs[k+2]*vs[k+2];if(s>m[0]*m[0]+m[1]*m[1]+m[2]*m[2])m=[vs[k],vs[k+1],vs[k+2]]}
+  const u=norm(m[0]||m[1]||m[2]?m:[1,0,0]),z=Math.abs(u[2])<.9?[0,0,1]:[0,1,0],w=norm(cross(u,z));return[u,cross(w,u),w]}
+function norm(a){const l=Math.hypot(...a)||1;return a.map(x=>x/l)}
+function cross(a,b){return[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
+function fitOf(i,rot,near){const {atoms,center}=atomsOf(i,1);let ex=0,ey=0;
+  atoms.forEach(a=>{const use=near?a.mov:(a.mov||a.dist<9);if(!use)return;for(const s of [a.s0,a.s1,a.s2]){const q=rotp(rot,[s[0]-center[0],s[1]-center[1],s[2]-center[2]]);ex=Math.max(ex,Math.abs(q[0]));ey=Math.max(ey,Math.abs(q[1]))}});
+  const m=near?3.5:1.5;return{center,ex:Math.max(ex+m,4),ey:Math.max(ey+m,4)}}
+// draw reaction i on a 2D context: o = {t, rot, zoom, near, trace, label, legend, fit}
+function scene(ctx,W2,H2,i,o){
+  ctx.clearRect(0,0,W2,H2);
+  const {atoms}=atomsOf(i,o.t),c=o.fit.center,sc=Math.min(W2/(2*o.fit.ex),H2/(2*o.fit.ey))*(o.zoom||1),rot=o.rot;
+  const proj=p=>{const q=rotp(rot,[p[0]-c[0],p[1]-c[1],p[2]-c[2]]);return[W2/2+q[0]*sc,H2/2-q[1]*sc,q[2]]};
+  const list=[];
+  atoms.forEach(a=>{if(o.near&&!a.mov&&a.dist>9)return;const[x,y,z]=proj(a.p);if(x<-40||y<-40||x>W2+40||y>H2+40)return;list.push({x,y,z,a})});
+  list.sort((p,q)=>p.z-q.z);
+  let z0=Infinity,z1=-Infinity;for(const q of list){z0=Math.min(z0,q.z);z1=Math.max(z1,q.z)}
+  for(const q of list){const a=q.a,r=Math.max(1.6,(RAD[a.el]||1.3)*(a.mov?.55:.42)*sc),depth=(q.z-z0)/((z1-z0)||1);
+    const col=a.mov?(CPK[a.el]||"#ff1493"):"#d5d9e1";
+    const g=ctx.createRadialGradient(q.x-r*.35,q.y-r*.35,r*.15,q.x,q.y,r);g.addColorStop(0,"#fff");g.addColorStop(.4,col);g.addColorStop(1,shade(col,a.mov?.6:.86));
+    ctx.globalAlpha=a.mov?1:(.25+.45*depth);ctx.fillStyle=g;ctx.beginPath();ctx.arc(q.x,q.y,r,0,7);ctx.fill();
+    if(a.mov){ctx.globalAlpha=1;ctx.lineWidth=1.1;ctx.strokeStyle="rgba(29,35,48,.7)";ctx.stroke()}}
+  ctx.globalAlpha=1;
+  if(o.trace){atoms.forEach(a=>{if(!a.mov)return;const p0=proj(a.s0),p1=proj(a.s1),p2=proj(a.s2),r=Math.max(1.6,(RAD[a.el]||1.3)*.55*sc);
+    ctx.lineWidth=1.5;ctx.strokeStyle="rgba(29,35,48,.55)";ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.lineTo(p2[0],p2[1]);ctx.stroke();ctx.setLineDash([]);
+    ctx.lineWidth=1.1;ctx.strokeStyle="rgba(29,35,48,.45)";ctx.setLineDash([2,3]);ctx.beginPath();ctx.arc(p0[0],p0[1],r,0,7);ctx.stroke();ctx.setLineDash([]);
+    ctx.beginPath();ctx.arc(p2[0],p2[1],r,0,7);ctx.stroke();
+    ctx.fillStyle="rgba(29,35,48,.75)";ctx.beginPath();ctx.arc(p1[0],p1[1],2,0,7);ctx.fill()})}
+  if(o.label){ctx.fillStyle="#6b7383";ctx.font="12px system-ui";ctx.fillText(o.label,10,18)}
+  if(o.legend){const els=[...new Set(atoms.filter(a=>a.mov).map(a=>a.el))];let lx=10;ctx.font="12px system-ui";els.forEach(e=>{ctx.fillStyle=CPK[e]||"#ff1493";ctx.beginPath();ctx.arc(lx+5,H2-12,5,0,7);ctx.fill();ctx.fillStyle="#6b7383";ctx.fillText(e,lx+13,H2-8);lx+=34})}
+}
+let VIEW=null;
+function orient(){V.rot=orientOf(V.i)}
+function fit(){VIEW=fitOf(V.i,V.rot,$("#near").checked);V.zoom=1}
+function draw(){if(V.i<0||!VIEW)return;scene(ctx,cv.clientWidth,cv.clientHeight,V.i,{t:V.t,rot:V.rot,zoom:V.zoom,near:$("#near").checked,trace:$("#trace").checked,label:["Seed","Saddle","Product"][V.frame],legend:true,fit:VIEW})}
+function shade(hex,f){const n=parseInt(hex.slice(1),16);const r=(n>>16)&255,g=(n>>8)&255,b=n&255;return`rgb(${Math.round(r*f)},${Math.round(g*f)},${Math.round(b*f)})`}
+let drag=null;
+cv.addEventListener("pointerdown",e=>{drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId);cv.style.cursor="grabbing"});
+cv.addEventListener("pointerup",()=>{drag=null;cv.style.cursor="grab"});
+cv.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY];
+  const ay=dx*.01,ax=dy*.01;const Ry=[[Math.cos(ay),0,Math.sin(ay)],[0,1,0],[-Math.sin(ay),0,Math.cos(ay)]],Rx=[[1,0,0],[0,Math.cos(ax),-Math.sin(ax)],[0,Math.sin(ax),Math.cos(ax)]];
+  V.rot=mm(Rx,mm(Ry,V.rot));draw()});
+cv.addEventListener("wheel",e=>{e.preventDefault();V.zoom*=Math.exp(-e.deltaY*.0015);V.zoom=Math.min(8,Math.max(.3,V.zoom));draw()},{passive:false});
+function mm(a,b){return a.map(r=>[0,1,2].map(j=>r[0]*b[0][j]+r[1]*b[1][j]+r[2]*b[2][j]))}
+// ---------- go
+if(S.method>=0){msel.value=String(S.method)}
+render();
+// #r=SADDLE_ID opens that reaction (shareable link); the hash follows the open reaction
+const openHash=()=>{const m=location.hash.match(/r=([\w]+)/);if(m){const i=R.sid.indexOf(m[1]);if(i>=0){S.show="all";render();openDetail(i)}}};
+openHash();window.addEventListener("hashchange",openHash);
+window.__SB_READY=true;
+})();
+</script>
+</body>
+</html>

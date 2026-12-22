@@ -8,7 +8,7 @@ import sys
 from ase.io import iread
 
 from saddlebench.reference.uma import UmaDataset, confidence_sources
-from saddlebench.scoring.uma import UmaScoring, geometry
+from saddlebench.scoring.uma import UmaScoring, geometry, load_subset
 from saddlebench.uma_catalog import add_dataset_argument, add_reference_argument, check_dataset, select_cases
 from saddlebench.uma_metrics import METHOD_LABELS, rate_totals
 from saddlebench.uma_scoreboard import write_scoreboard
@@ -141,6 +141,8 @@ def main(argv):
                         help="Leave the published Sella, TS-BFGS dimer and motif-augmented rows out of the HTML")
     parser.add_argument("--workers", type=int, default=1, help="Parallel processes for the baseline comparison")
     parser.add_argument("--explorer-dir", type=Path, help=argparse.SUPPRESS)  # local explorer payloads (testing)
+    parser.add_argument("--references", type=Path, help="Score only these reference saddles: a subset file saved by "
+                        "saddlebench analyze (JSON with saddle_ids) or one saddle id per line")
     add_reference_argument(parser)
     args = parser.parse_args(argv)
     if args.html and (args.html.exists() or args.output and args.html.resolve() == args.output.resolve()):
@@ -152,7 +154,14 @@ def main(argv):
     dataset = UmaDataset(args.cache_dir, args.reference)
     if args.confident_only and args.include_unconfident:
         parser.error("--confident-only and --include-unconfident cannot be combined")
-    scoring = UmaScoring(dataset, include_unconfident=args.include_unconfident)
+    subset = load_subset(args.references) if args.references else None
+    scoring = UmaScoring(dataset, include_unconfident=args.include_unconfident, subset=subset)
+    if subset is not None:
+        used = sum(map(len, scoring.references.values())) + sum(scoring.aligned_counts.values())
+        print(f"note: scoring {used} reference saddles from {args.references}", file=sys.stderr)
+        if used < len(subset):
+            print(f"warning: {len(subset) - used} of {len(subset)} saddle ids in {args.references} are not reference saddles "
+                  "in this dataset revision (or are on unconfident seeds); they are ignored", file=sys.stderr)
     if args.dataset:
         return score_dataset(parser, scoring, args)
     if args.case_id not in dataset.cases:
