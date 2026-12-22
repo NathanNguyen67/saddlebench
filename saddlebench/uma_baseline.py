@@ -19,6 +19,7 @@ from ase.io.trajectory import Trajectory
 from ase.io import iread
 
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from huggingface_hub.constants import HF_HUB_CACHE
 
@@ -50,16 +51,19 @@ def campaign_attempts(table, random_only=True):
     export's seeds (one seed per structure, both arms pooled) and saddle ids (export_saddle_id: the reconverged saddle the
     attempt's saddle belongs to). Random-start attempts only by default: SaddleMotif attempts (seed_kind motif) depend on
     the saddles the campaign had already found, so they are not a standalone method."""
-    rows = table.select([c for c in CAMPAIGN_COLUMNS if c in table.column_names]).to_pylist()
-    out = []
-    for row in rows:
-        if random_only and row["seed_kind"] != "random":
-            continue
-        row["minimum_id"], row["parent_id"] = row.pop("seed_minimum_id_export"), row.pop("parent_id_export")
-        row["method_id"] = row.pop("method_label")
-        row["saddle_id"] = row["export_saddle_id"] or row["saddle_id"]
-        out.append(row)
-    return pa.Table.from_pylist(out)
+    # Columnar (Dec 21): the row loop over ~430k attempts took ~7 s on every scored report. Same rows, same values,
+    # same column order as the former row-by-row mapping.
+    table = table.select([c for c in CAMPAIGN_COLUMNS if c in table.column_names])
+    if random_only:
+        table = table.filter(pc.fill_null(pc.equal(table["seed_kind"], "random"), False))
+    export_id = table["export_saddle_id"]
+    use_export = pc.fill_null(pc.not_equal(export_id, ""), False)       # same truthiness as `export_saddle_id or ...`
+    table = table.set_column(table.column_names.index("saddle_id"), "saddle_id",
+                             pc.if_else(use_export, export_id, table["saddle_id"]))
+    renamed = {"seed_minimum_id_export": "minimum_id", "parent_id_export": "parent_id", "method_label": "method_id"}
+    order = [c for c in table.column_names if c not in renamed] + [c for c in renamed if c in table.column_names]
+    table = table.select(order)
+    return table.rename_columns([renamed.get(c, c) for c in order])
 
 
 def load_attempts(dataset, path=None):
@@ -72,7 +76,9 @@ def load_attempts(dataset, path=None):
         if not dataset.has("baseline_attempts.parquet"):
             raise ValueError(f"the {dataset.reference} export has no baseline_attempts table")
         if is_campaign(dataset):
-            return campaign_attempts(dataset.table("baseline_attempts"))
+            names = set(pq.read_schema(dataset.file("baseline_attempts.parquet")).names)
+            return campaign_attempts(dataset.table("baseline_attempts",
+                                                   columns=[c for c in CAMPAIGN_COLUMNS if c in names]))
         return dataset.table("baseline_attempts")
     with path.open("rb") as handle:
         table = pq.read_table(handle)
@@ -485,6 +491,17 @@ def default_comparison(scoring, mids, *, cache_dir=None, attempts_path=None, wor
     if attempts_path is None and nitro:
         bundled = Path("benchmarks/uma/attempts.parquet")       # the bundled table is the Nitro baseline
         attempts_path = bundled if bundled.is_file() else None
+    # Dec 21: the cache is keyed on the requested seeds, so a repeat report returns before reading the attempt table
+    # (reading and mapping ~430k attempts was most of a warm report). The cohort is derived from pinned data, so the
+    # same request always gives the same comparison.
+    source = hashlib.sha256(attempts_path.read_bytes()).hexdigest() if attempts_path else COHORT
+    key = hashlib.sha256(json.dumps(["requested-seeds", scoring.revision_digest, _code_digest(), sorted(mids), source],
+                                    ).encode()).hexdigest()
+    cache = Path(cache_dir or HF_HUB_CACHE) / "saddlebench-uma-comparison" / f"{key}.json"
+    if cache.is_file():
+        data = json.loads(cache.read_text())
+        return (data["rows"], {tuple(k): v for k, v in data["matched"]},
+                {tuple(k): v for k, v in data["timelines"]})
     try:
         attempts = load_attempts(scoring.dataset, attempts_path)
     except ValueError:
@@ -492,14 +509,6 @@ def default_comparison(scoring, mids, *, cache_dir=None, attempts_path=None, wor
     cohort = set(attempts.column("minimum_id").to_pylist()) & set(mids)
     if not cohort:
         return [], {}, {}
-    key = hashlib.sha256(json.dumps([scoring.revision_digest, _code_digest(), sorted(cohort),
-                                     hashlib.sha256(attempts_path.read_bytes()).hexdigest() if attempts_path else COHORT],
-                                    ).encode()).hexdigest()
-    cache = Path(cache_dir or HF_HUB_CACHE) / "saddlebench-uma-comparison" / f"{key}.json"
-    if cache.is_file():
-        data = json.loads(cache.read_text())
-        return (data["rows"], {tuple(k): v for k, v in data["matched"]},
-                {tuple(k): v for k, v in data["timelines"]})
     cases = {scoring.seeds[mid]["case_id"] for mid in cohort}
     motif_dir = default_motif_dir(cache_dir, cases) if nitro else None
     results = list(summarize(scoring, attempts, None, workers, group_outside=False,
