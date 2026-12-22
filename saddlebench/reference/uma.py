@@ -17,7 +17,7 @@ from saddlebench.reference import array_cache
 REPO = "traingletrain/saddlebench-uma"
 REVISION = "acdac15b98282a9137a76c060913fcc0ce08462b"   # the published Nitro (uma-s-1p2p1) release
 REVISION_1P2 = "04776ed77178e6d192dab6ef3d0aaa3242e6cda5"   # uma-s-1p2 reference, branch uma-s-1p2 (2026-12-02 afternoon: collapsed saddles excluded again)
-REVISION_CAMPAIGN = "348c6934af24b18a1fb514f2b22cf05d69f91f2c"   # two-arm campaign reference on uma-s-1p2, Dec 17 rule set, branch campaign-1p2-20261217 (was 6de8df4, branch campaign-1p2-20261210)
+REVISION_CAMPAIGN = "47a7bde3fe18667b791e59df81c90116ada6ef02"   # Dec 21 r2: campaign + uma-s-1p2 hot start, reseeds replace originals, branch campaign-1p2-20261221 (was 6525daa Dec 21 r1, 348c693 Dec 17)
 CONFIDENCE_TAIL = 200
 # Reference answer keys, each pinned to its HF commit; SADDLEBENCH_UMA_DIR reads a local export directory instead.
 # campaign-1p2 (default): the two-arm campaign (Sella + dimer arms, literature + OC20/OC22/LeMat/MP batteries) reconverged
@@ -34,7 +34,7 @@ def confidence_sources(seed):
     """Benchmark confidence accepts either published tail criterion."""
     return tuple(name for name, passed in (
         ("actual", (seed.get("actual_random_tail") or 0) >= CONFIDENCE_TAIL),
-        ("shuffled", seed["confident"]),
+        ("confident", seed["confident"]),  # the dataset marks the seed confident (its stop rule was met)
     ) if passed)
 
 

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from importlib.resources import files
 import json
 from pathlib import Path
+import re
 import sys
 
 import numpy as np
@@ -76,6 +77,25 @@ def submission_matches(scoring, seeds, directory):
     return out
 
 
+_LIT = None
+
+
+def seed_name(parent):
+    """Short human name for a seed: the literature code and system (B01, Li0.5FePO4) or dataset + structure id."""
+    global _LIT
+    if _LIT is None:
+        _LIT = json.loads(files("saddlebench.reference").joinpath("uma_literature.json").read_text())
+    m = re.search(r":([BCLO]\d\d)", parent)
+    if m and m.group(1) in _LIT:
+        system = re.sub(r"\s*\(.*\)$", "", _LIT[m.group(1)].get("system") or "")
+        token = re.split(r"_p?v20\d{6}", parent.partition(":")[2])[0]
+        token = re.sub(r"_cf$", "", re.sub(r"^([BCLO]\d\d)v\d+[a-z]?", r"\1", token))
+        return token, system
+    prefix, _, rest = parent.partition(":")
+    ident = re.split(r"_(?:pv|v|un|cf)20\d{6}|_cf_", rest)[0]
+    return f"{ {'mp20bat': 'MP', 'lemat': 'LeMat', 'oc20': 'OC20', 'oc22': 'OC22'}.get(prefix, prefix)} {ident}", ""
+
+
 def build_payload(args, dataset, scoring, seeds):
     methods, matched = [], {}
     if args.submission_dir:
@@ -118,8 +138,10 @@ def build_payload(args, dataset, scoring, seeds):
     cases = {}
     for mid, s in mids.items():
         a = frames[mid]
+        name, system = seed_name(s["parent_id"])
         cases[s["case_id"]] = dict(
             parent=s["parent_id"], dataset=scoring.datasets[s["parent_id"]], label=s.get("dataset_label"),
+            formula=a.get_chemical_formula(mode="metal"), name=name, system=system,
             confident=bool(confidence_sources(s)), n=len(a), Z=a.numbers.tolist(),
             cell=np.round(a.cell.array, 3).tolist(), pos=np.round(a.positions, 2).ravel().tolist(),
             submitted=bool(matched.get((mid, "submission"), {}).get("_file")) if args.submission_dir else None)
@@ -155,10 +177,6 @@ def build_payload(args, dataset, scoring, seeds):
             flags.append("order_unverified")
         if mids[mid].get("metastable"):
             flags.append("metastable_seed")
-        rule = row.get("rule") or ""
-        if "dataset-excluded" in rule:
-            flags.append("previously_excluded")
-        source = "hot" if rule.startswith("hot start") else "campaign"
         cols["sid"].append(sid)
         cols["case"].append(mids[mid]["case_id"])
         cols["b"].append(round(float(row["barrier_eV"]), 4))
@@ -169,7 +187,6 @@ def build_payload(args, dataset, scoring, seeds):
         cols["dmax"].append(st["max_disp"])
         cols["el"].append(st["elements"] or [st["lead"]])
         cols["flags"].append(flags)
-        cols["src"].append(source)
         cols["by"].append(row.get("found_by") or "")
         cols["found"].append([tiers(matched.get((mid, m["id"])), sid) for m in methods])
         cols["vi"].append(show.tolist())

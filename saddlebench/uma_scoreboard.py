@@ -374,7 +374,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
         output.write(PAGE)
         output.write(f"""
 <p>{eligible} of {len(seeds)} published seeds meet the benchmark confidence rule.</p>
-<p class="muted">A seed qualifies if its actual or shuffled mean repeat tail reaches {CONFIDENCE_TAIL}.</p>
+<p class="muted">A seed qualifies when the dataset marks it confident (its stop rule was met; MANIFEST rule 8).</p>
 <p class="muted">{'This run includes seeds below confidence.' if scoring.include_unconfident else 'This run uses confident seeds.'}</p>
 </header>
 <div class="controls">

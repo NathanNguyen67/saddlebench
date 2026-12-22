@@ -47,7 +47,7 @@ removing rigid drift). Recall is also reported at 0.10 and 0.05 Å, and weighted
 
 | `--reference` | Model | Hugging Face data |
 |---|---|---|
-| `campaign-1p2` (default) | UMA-S-1.2; two-arm campaign, Dec 17 rule set | [`traingletrain/saddlebench-uma`, branch `campaign-1p2-20261217`](https://huggingface.co/datasets/traingletrain/saddlebench-uma/tree/campaign-1p2-20261217), pinned commit `348c693` |
+| `campaign-1p2` (default) | UMA-S-1.2; two-arm campaign plus the uma-s-1p2 hot start, Dec 21 revision | [`traingletrain/saddlebench-uma`, branch `campaign-1p2-20261221`](https://huggingface.co/datasets/traingletrain/saddlebench-uma/tree/campaign-1p2-20261221), pinned commit `47a7bde` |
 | `uma-s-1p2` | UMA-S-1.2; earlier Dec 2 reference | branch `uma-s-1p2`, pinned commit `04776ed` |
 | `nitro` | UMA-S-1.2.1 (`uma-s-1p2p1`), as found by the first campaign | former `main`, pinned commit `acdac15` |
 

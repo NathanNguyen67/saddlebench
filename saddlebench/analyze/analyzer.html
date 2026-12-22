@@ -125,12 +125,12 @@ code{background:#f1f3f7;border-radius:5px;padding:1px 5px;font-size:12.5px}
   <h2>Atoms that move &gt; 0.3 Å</h2>
   <div class="range"><input id="f-m0" type="number" step="1" min="0"><span>to</span><input id="f-m1" type="number" step="1" min="0"></div>
   <div class="hint">Seed → saddle. Large values are collective moves.</div>
-  <h2>Moving elements</h2>
-  <div class="chips" id="f-el"></div>
-  <div class="hint">Shows reactions where any selected element moves.</div>
   <h2>Leave out</h2>
   <div id="f-hide"></div>
   <details id="moredet"><summary>More filters</summary>
+    <h2>Moving elements</h2>
+    <div class="chips" id="f-el"></div>
+    <div class="hint">Reactions where any selected element moves.</div>
     <h2>Reverse barrier at least (eV)</h2>
     <div class="range"><input id="f-rb" type="number" step="0.005" min="0"><span class="hint">saddle → product</span></div>
     <h2>Participation ratio</h2>
@@ -138,10 +138,8 @@ code{background:#f1f3f7;border-radius:5px;padding:1px 5px;font-size:12.5px}
     <div class="hint">Effective number of atoms carrying the move.</div>
     <h2>Largest atom move (Å)</h2>
     <div class="range"><input id="f-d0" type="number" step="0.1" min="0"><span>to</span><input id="f-d1" type="number" step="0.1" min="0"></div>
-    <h2>Found by the reference campaign</h2>
-    <div class="chips" id="f-src"></div>
     <h2>Seed or structure</h2>
-    <input id="f-q" type="search" placeholder="case id or structure name" style="width:100%;border:1px solid var(--line);border-radius:6px;padding:5px 8px">
+    <input id="f-q" type="search" placeholder="formula, name or case id" style="width:100%;border:1px solid var(--line);border-radius:6px;padding:5px 8px">
   </details>
   <div class="actions">
     <button class="btn primary" id="save">Save subset</button>
@@ -202,13 +200,13 @@ const fmt=(x,d=2)=>x==null?"–":Number(x).toFixed(d);
 const pct=x=>isFinite(x)?(100*x).toFixed(1)+"%":"–";
 const int=x=>x.toLocaleString();
 const DSL={lit_oc20:"Literature surfaces (metal)",lit_oc22:"Literature surfaces (oxide)",lit_bulk:"Literature bulk",lit_battery:"Literature batteries",oc20:"OC20",oc22:"OC22",lemat:"LeMat-Bulk",mp20bat:"MP batteries"};
-const FLAG={near_null:["Near-null barrier","barrier < 0.02 eV"],shallow_product:["Shallow product","reverse barrier < 25 meV"],collective:["Collective moves","≥ 10 atoms move, participation ≥ 10"],previously_excluded:["Previously excluded saddles","an older rule excluded this saddle"],metastable_seed:["Metastable seeds","seed has a < 25 meV exit downhill"]};
+const FLAG={near_null:["Near-null barrier","barrier < 0.02 eV"],shallow_product:["Shallow product","reverse barrier < 25 meV"],collective:["Collective moves","≥ 10 atoms move, participation ≥ 10"],metastable_seed:["Metastable seeds","seed has a < 25 meV exit downhill"]};
 const kT=DATA.meta.kT_eV;
 const W=R.b.map(b=>Math.exp(-b/kT));
 const ds=R.case.map(c=>C[c].dataset);
 // ---------- state
 const S={method:M.length?0:-1,cut:1,show:"missed",by:"b",sort:{k:"b",d:1},limit:150,sel:-1};
-const F0=()=>({ds:new Set(),b0:"",b1:"",m0:"",m1:"",el:new Set(),hide:new Set(),rb:"",p0:"",p1:"",d0:"",d1:"",src:new Set(),q:""});
+const F0=()=>({ds:new Set(),b0:"",b1:"",m0:"",m1:"",el:new Set(),hide:new Set(),rb:"",p0:"",p1:"",d0:"",d1:"",q:""});
 let F=F0();
 // ---------- header + controls
 $("#hdrsub").textContent=`${DATA.meta.model} · ${int(N)} reference saddles on ${Object.keys(C).length} seeds`+(DATA.meta.subset?` · subset ${DATA.meta.subset}`:"");
@@ -219,7 +217,7 @@ msel.onchange=()=>{S.method=+msel.value;render()};
 function seg(el,items,get,set){el.innerHTML="";items.forEach(([v,l])=>{const b=document.createElement("button");b.textContent=l;b.onclick=()=>{set(v);render()};b.dataset.v=v;el.append(b)});el._sync=()=>[...el.children].forEach(b=>b.classList.toggle("on",b.dataset.v==String(get())))}
 seg($("#cut"),[[1,"0.20 Å"],[2,"0.10 Å"],[3,"0.05 Å"]],()=>S.cut,v=>S.cut=+v);
 seg($("#show"),[["missed","Missed"],["found","Found"],["all","All"]],()=>S.show,v=>{S.show=v;S.limit=150});
-const BY={b:["Barrier (eV)",i=>R.b[i],[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]],mv:["Atoms that move > 0.3 Å",i=>R.mv[i],[0,1,2,3,4,6,10,20,1e9]],pr:["Participation ratio",i=>R.pr[i],[0,1.5,2,3,5,10,20,1e9]],rb:["Reverse barrier (eV)",i=>R.rb[i],[0,.025,.05,.1,.2,.5,1,1e9]],dmax:["Largest atom move (Å)",i=>R.dmax[i],[0,.3,.5,1,1.5,2,3,1e9]],ds:["Dataset",i=>ds[i],null],el:["Moving element",i=>R.el[i],null],src:["Found by",i=>R.src[i],null]};
+const BY={b:["Barrier (eV)",i=>R.b[i],[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]],mv:["Atoms that move > 0.3 Å",i=>R.mv[i],[0,1,2,3,4,6,10,20,1e9]],pr:["Participation ratio",i=>R.pr[i],[0,1.5,2,3,5,10,20,1e9]],rb:["Reverse barrier (eV)",i=>R.rb[i],[0,.025,.05,.1,.2,.5,1,1e9]],dmax:["Largest atom move (Å)",i=>R.dmax[i],[0,.3,.5,1,1.5,2,3,1e9]],ds:["Dataset",i=>ds[i],null],el:["Moving element",i=>R.el[i],null]};
 for(const k in BY)$("#by").add(new Option(BY[k][0],k));
 $("#by").onchange=e=>{S.by=e.target.value;render()};
 // dataset chips
@@ -228,9 +226,8 @@ chips($("#f-ds"),dsets.map(d=>[d,DSL[d]||d]),F.ds);
 // element chips: elements that move, by frequency
 const ec={};R.el.forEach(es=>es.forEach(e=>ec[e]=(ec[e]||0)+1));
 chips($("#f-el"),Object.keys(ec).sort((a,b)=>ec[b]-ec[a]).slice(0,16).map(e=>[e,e]),F.el);
-chips($("#f-src"),[["campaign","Two-arm campaign"],["hot","uma-s-1p2 hot start"]],F.src);
 function chips(el,items,set){el.innerHTML="";items.forEach(([v,l])=>{const b=document.createElement("button");b.className="chip";b.textContent=l;b.dataset.v=v;b.onclick=()=>{const s=chipSet(el);s.has(v)?s.delete(v):s.add(v);render()};el.append(b)});el._sync=()=>[...el.children].forEach(b=>b.classList.toggle("on",chipSet(el).has(b.dataset.v)))}
-function chipSet(el){return {"f-ds":F.ds,"f-el":F.el,"f-src":F.src}[el.id]}
+function chipSet(el){return {"f-ds":F.ds,"f-el":F.el}[el.id]}
 // leave-out toggles with live counts
 const hideEl=$("#f-hide");
 Object.entries(FLAG).forEach(([k,[l,h]])=>{const n=R.flags.reduce((a,f)=>a+(f.includes(k)?1:0),0);if(!n)return;const lab=document.createElement("label");lab.className="tog";lab.innerHTML=`<input type="checkbox" data-k="${k}"> <span>${l} <small>${int(n)}</small></span>`;lab.title=h;lab.querySelector("input").onchange=e=>{e.target.checked?F.hide.add(k):F.hide.delete(k);render()};hideEl.append(lab)});
@@ -248,15 +245,14 @@ function pass(i,skip){
   const rb=num(F.rb);if(rb!=null&&(R.rb[i]==null||R.rb[i]<rb))return false;
   const p0=num(F.p0),p1=num(F.p1);if(p0!=null&&R.pr[i]<p0||p1!=null&&R.pr[i]>p1)return false;
   const d0=num(F.d0),d1=num(F.d1);if(d0!=null&&R.dmax[i]<d0||d1!=null&&R.dmax[i]>d1)return false;
-  if(F.src.size&&!F.src.has(R.src[i]))return false;
-  if(F.q){const q=F.q.toLowerCase();if(!R.case[i].toLowerCase().includes(q)&&!C[R.case[i]].parent.toLowerCase().includes(q))return false}
+  if(F.q){const q=F.q.toLowerCase(),c=C[R.case[i]];if(![R.case[i],c.parent,c.formula,c.name,c.system].some(x=>x&&x.toLowerCase().includes(q)))return false}
   return true}
 const found=(i,mi)=>mi>=0&&R.found[i][mi]>=S.cut;
 const ran=(i,mi)=>mi>=0&&R.found[i][mi]>=0;
 // ---------- render
 let IDX=[];
 function render(){
-  ["#cut","#show","#f-ds","#f-el","#f-src"].forEach(s=>$(s)._sync&&$(s)._sync());
+  ["#cut","#show","#f-ds","#f-el"].forEach(s=>$(s)._sync&&$(s)._sync());
   IDX=[];for(let i=0;i<N;i++)if(pass(i))IDX.push(i);
   headline();compare();
   $("#v-rx").hidden=S.tab!="rx";$("#v-seeds").hidden=S.tab!="seeds";$("#tab")._sync();
@@ -273,7 +269,7 @@ function seedsView(){
   const el=$("#seedlist");el.innerHTML="";
   if(!rows.length){el.innerHTML='<div class="empty">Nothing matches these filters.</div>';return}
   rows.forEach(r=>{const c=C[r.k];const d=document.createElement("div");d.className="seed"+(S.openSeed==r.k?" open":"");
-    d.innerHTML=`<div class="seedhead"><span class="caret">▸</span><span class="nm"><b>${r.k}</b> <span class="muted">${esc(short(c.parent))}</span></span><span class="muted">${esc(DSL[c.dataset]||c.dataset)}</span><span class="sbar" title="${r.f} found, ${r.m} missed"><i style="width:${(100*r.f/r.is.length).toFixed(1)}%"></i></span><span class="num">${mi<0?r.is.length:`${r.f} / ${r.is.length}`}</span></div>`;
+    d.innerHTML=`<div class="seedhead"><span class="caret">▸</span><span class="nm" title="${esc(r.k+" · "+c.parent)}"><b>${fml(c.formula)}</b> <span class="muted">${esc(nm(c))}</span></span><span class="muted">${esc(DSL[c.dataset]||c.dataset)}</span><span class="sbar" title="${r.f} found, ${r.m} missed"><i style="width:${(100*r.f/r.is.length).toFixed(1)}%"></i></span><span class="num">${mi<0?r.is.length:`${r.f} / ${r.is.length}`}</span></div>`;
     d.querySelector(".seedhead").onclick=()=>{S.openSeed=S.openSeed==r.k?null:r.k;seedsView()};
     el.append(d);
     if(S.openSeed==r.k){const g=document.createElement("div");g.className="grid";d.append(g);
@@ -287,14 +283,14 @@ const thumbQ={observe(cvs){thumbJobs.push(cvs);if(!thumbRaf)thumbRaf=requestAnim
 function thumbRun(){thumbRaf=0;const t0=performance.now();while(thumbJobs.length&&performance.now()-t0<24){const cvs=thumbJobs.shift();if(!cvs.isConnected)continue;
   const i=cvs._i,r=cvs.getBoundingClientRect(),dp=window.devicePixelRatio||1;cvs.width=Math.round(r.width*dp);cvs.height=Math.round(r.height*dp);const x=cvs.getContext("2d");x.setTransform(dp,0,0,dp,0,0);const rot=orientOf(i);scene(x,r.width,r.height,i,{t:1,rot,near:true,trace:true,fit:fitOf(i,rot,true)})}
   if(thumbJobs.length)thumbRaf=requestAnimationFrame(thumbRun)}
-function filtersActive(){return F.ds.size||F.el.size||F.hide.size||F.src.size||["b0","b1","m0","m1","rb","p0","p1","d0","d1","q"].some(k=>F[k]!=="")}
+function filtersActive(){return F.ds.size||F.el.size||F.hide.size||["b0","b1","m0","m1","rb","p0","p1","d0","d1","q"].some(k=>F[k]!=="")}
 function stats(mi,set){let f=0,n=0,w=0,wf=0;for(const i of (set||IDX)){if(!ran(i,mi))continue;n++;const h=found(i,mi);f+=h;w+=W[i];if(h)wf+=W[i]}return {f,n,r:n?f/n:NaN,rw:w?wf/w:NaN}}
 function headline(){
   const n=IDX.length;
   if(S.method<0){$("#hl").innerHTML=`${int(n)}<small>reference saddles</small>`;$("#hl2").textContent="No method scored: run with --submission-dir or keep the baseline.";return}
   const s=stats(S.method),skip=n-s.n;
   $("#hl").innerHTML=`${pct(s.r)}<small>found · ${int(s.f)} of ${int(s.n)}</small>`;
-  $("#hl2").innerHTML=`Rate-weighted <b>${pct(s.rw)}</b> <span class="muted">(exp(−E<sub>b</sub>/kT), 423 K: the fast escapes count most)</span>`+(skip?`<br><span class="muted">${int(skip)} reactions are on seeds this method did not run and are left out.</span>`:"");
+  $("#hl2").innerHTML=`<span title="Each reaction weighted by exp(−barrier/kT) at 423 K, so fast escapes count most">Rate-weighted <b>${pct(s.rw)}</b></span>`+(skip?`<br><span class="muted">${int(skip)} reactions are on seeds this method did not run and are left out.</span>`:"");
 }
 function compare(){
   const el=$("#cmp");el.innerHTML="";if(M.length<2)return;
@@ -309,7 +305,7 @@ function bins(){
   if(edges){for(let k=0;k<edges.length-1;k++)out.push({lo:edges[k],hi:edges[k+1],label:edges[k+1]>=1e8?`≥ ${edges[k]}`:`${edges[k]}–${edges[k+1]}`,f:0,m:0});
     for(const i of IDX){if(S.method>=0&&!ran(i,S.method))continue;const v=get(i);if(v==null)continue;const b=out.find(o=>v>=o.lo&&v<o.hi)||(v>=out[out.length-1].lo?out[out.length-1]:null);if(!b)continue;found(i,S.method)?b.f++:b.m++}
     return out.filter((o,k)=>o.f+o.m>0||k<out.length-1&&out.slice(k+1).some(x=>x.f+x.m))}
-  const map=new Map();for(const i of IDX){if(S.method>=0&&!ran(i,S.method))continue;let v=get(i);for(const x of (Array.isArray(v)?v:[v])){if(!map.has(x))map.set(x,{key:x,label:S.by=="ds"?(DSL[x]||x):S.by=="src"?(x=="hot"?"hot start":"campaign"):x,f:0,m:0});found(i,S.method)?map.get(x).f++:map.get(x).m++}}
+  const map=new Map();for(const i of IDX){if(S.method>=0&&!ran(i,S.method))continue;let v=get(i);for(const x of (Array.isArray(v)?v:[v])){if(!map.has(x))map.set(x,{key:x,label:S.by=="ds"?(DSL[x]||x):x,f:0,m:0});found(i,S.method)?map.get(x).f++:map.get(x).m++}}
   return [...map.values()].sort((a,b)=>b.f+b.m-a.f-a.m).slice(0,14)}
 function hist(){
   const svg=$("#hist"),bs=bins(),w=svg.clientWidth||800,h=180,pad=34,top=8,bot=34;
@@ -334,13 +330,12 @@ function applyBin(b){
   else if(k=="rb"){F.rb=String(b.lo);$("#f-rb").value=F.rb;$("#moredet").open=true}
   else if(k=="ds"){F.ds=new Set([b.key])}
   else if(k=="el"){F.el=new Set([b.key])}
-  else if(k=="src"){F.src=new Set([b.key])}
   S.limit=150;render();toast("Filter added: "+BY[k][0]+" "+b.label)}
-const COLS=[["st","",""],["case","Seed",""],["b","Barrier","r"],["rb","Reverse","r"],["mv","Movers","r"],["pr","PR","r"],["el","Moving",""],["fl","Notes",""],["oth","Other methods",""]];
+const COLS=[["st","",""],["case","Structure",""],["b","Barrier","r"],["rb","Reverse","r"],["mv","Movers","r"],["pr","PR","r"],["el","Moving",""],["fl","Notes",""],["oth","Other methods",""]];
 function table(){
   const mi=S.method;let rows=IDX.filter(i=>S.show=="all"||mi<0||ran(i,mi)&&(S.show=="found")==found(i,mi));
   $("#listtitle").textContent=(S.show=="missed"&&mi>=0?"Missed reactions":S.show=="found"&&mi>=0?"Found reactions":"Reactions")+` (${int(rows.length)})`;
-  const k=S.sort.k,d=S.sort.d,key={case:i=>R.case[i],b:i=>R.b[i],rb:i=>R.rb[i]??-1,mv:i=>R.mv[i],pr:i=>R.pr[i],el:i=>R.el[i].join(),oth:i=>-R.found[i].filter((t,j)=>j!=mi&&t>=S.cut).length,st:i=>found(i,mi)?1:0,fl:i=>R.flags[i].length}[k]||(i=>R.b[i]);
+  const k=S.sort.k,d=S.sort.d,key={case:i=>C[R.case[i]].formula,b:i=>R.b[i],rb:i=>R.rb[i]??-1,mv:i=>R.mv[i],pr:i=>R.pr[i],el:i=>R.el[i].join(),oth:i=>-R.found[i].filter((t,j)=>j!=mi&&t>=S.cut).length,st:i=>found(i,mi)?1:0,fl:i=>R.flags[i].length}[k]||(i=>R.b[i]);
   rows.sort((a,b)=>{const x=key(a),y=key(b);return (x<y?-1:x>y?1:a-b)*d});
   $("#thead").innerHTML="<tr>"+COLS.map(([c,l,cl])=>`<th class="${cl}" data-k="${c}">${l}${S.sort.k==c?` <span class="ar">${d>0?"▲":"▼"}</span>`:""}</th>`).join("")+"</tr>";
   $("#thead").querySelectorAll("th").forEach(th=>th.onclick=()=>{const c=th.dataset.k;S.sort=S.sort.k==c?{k:c,d:-S.sort.d}:{k:c,d:1};table()});
@@ -348,25 +343,27 @@ function table(){
   const html=rows.slice(0,S.limit).map(i=>{
     const st=mi<0||!ran(i,mi)?'<span class="muted" title="method did not run on this seed">·</span>':found(i,mi)?'<span class="dot f" title="found"></span>':'<span class="dot m" title="missed"></span>';
     const oth=others.map(j=>!ran(i,j)?`<span class="dot" style="background:#f0f2f6" title="${esc(M[j].label)}: did not run on this seed"></span>`:`<span class="dot ${R.found[i][j]>=S.cut?"f":"m"}" title="${esc(M[j].label)}: ${R.found[i][j]>=S.cut?"found":"missed"}"></span>`).join("");
-    const fl=R.flags[i].filter(f=>f!="order_unverified").map(f=>`<span class="tag">${(FLAG[f]||[f])[0].replace(/ (barrier|product|moves|saddles|seeds)$/,"").toLowerCase()}</span>`).join("");
-    return `<tr data-i="${i}" class="${i==S.sel?"cur":""}"><td>${st}</td><td title="${esc(C[R.case[i]].parent)}">${R.case[i]} <span class="muted">${esc(short(C[R.case[i]].parent))}</span></td><td class="r">${fmt(R.b[i],3)}</td><td class="r">${fmt(R.rb[i],3)}</td><td class="r">${R.mv[i]}</td><td class="r">${fmt(R.pr[i],1)}</td><td>${R.el[i].join(" ")}</td><td>${fl}</td><td><span class="dots">${oth}</span></td></tr>`}).join("");
+    const fl=R.flags[i].filter(f=>f!="order_unverified"&&f!="metastable_seed").map(f=>`<span class="tag">${(FLAG[f]||[f])[0].replace(/ (barrier|product|moves|saddles|seeds)$/,"").toLowerCase()}</span>`).join("");
+    return `<tr data-i="${i}" class="${i==S.sel?"cur":""}"><td>${st}</td><td title="${esc(R.case[i]+" · "+C[R.case[i]].parent)}">${fml(C[R.case[i]].formula)} <span class="muted">${esc(nm(C[R.case[i]]))}</span></td><td class="r">${fmt(R.b[i],3)}</td><td class="r">${fmt(R.rb[i],3)}</td><td class="r">${R.mv[i]}</td><td class="r">${fmt(R.pr[i],1)}</td><td>${R.el[i].join(" ")}</td><td>${fl}</td><td><span class="dots">${oth}</span></td></tr>`}).join("");
   $("#tbody").innerHTML=html;$("#empty").hidden=rows.length>0;
   const mb=$("#morebtn");mb.hidden=rows.length<=S.limit;mb.textContent=`Show more (${int(rows.length-S.limit)} left)`;
   $("#tbody").querySelectorAll("tr").forEach(tr=>tr.onclick=()=>openDetail(+tr.dataset.i));
 }
 $("#morebtn").onclick=()=>{S.limit+=300;table()};
+function fml(f){return esc(f).replace(/(\d+)/g,"<sub>$1</sub>")}
+function nm(c){return c.system?`${c.name} · ${c.system}`:c.name}
 function short(p){return p.replace(/_v2026\d+.*$|_pv2026\d+.*$|_un2026\d+.*$/,"").replace(/^[a-z_0-9]+:/,"")}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove("on"),2200)}
 // ---------- save / export
-function describe(){const d=[];if(F.ds.size)d.push("datasets "+[...F.ds].join(","));if(F.b0||F.b1)d.push(`barrier ${F.b0||0}–${F.b1||1} eV`);if(F.m0||F.m1)d.push(`movers ${F.m0||0}–${F.m1||"∞"}`);if(F.el.size)d.push("moving "+[...F.el].join(","));if(F.hide.size)d.push("without "+[...F.hide].join(","));if(F.rb)d.push(`reverse ≥ ${F.rb} eV`);if(F.p0||F.p1)d.push(`PR ${F.p0||0}–${F.p1||"∞"}`);if(F.d0||F.d1)d.push(`max move ${F.d0||0}–${F.d1||"∞"} Å`);if(F.src.size)d.push("source "+[...F.src].join(","));if(F.q)d.push(`seed ~ "${F.q}"`);return d.join("; ")||"all reference saddles"}
+function describe(){const d=[];if(F.ds.size)d.push("datasets "+[...F.ds].join(","));if(F.b0||F.b1)d.push(`barrier ${F.b0||0}–${F.b1||1} eV`);if(F.m0||F.m1)d.push(`movers ${F.m0||0}–${F.m1||"∞"}`);if(F.el.size)d.push("moving "+[...F.el].join(","));if(F.hide.size)d.push("without "+[...F.hide].join(","));if(F.rb)d.push(`reverse ≥ ${F.rb} eV`);if(F.p0||F.p1)d.push(`PR ${F.p0||0}–${F.p1||"∞"}`);if(F.d0||F.d1)d.push(`max move ${F.d0||0}–${F.d1||"∞"} Å`);if(F.q)d.push(`seed ~ "${F.q}"`);return d.join("; ")||"all reference saddles"}
 function download(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
 $("#save").onclick=()=>{
   const name="saddlebench_subset.json";
-  download(name,JSON.stringify({description:describe(),count:IDX.length,reference:DATA.meta.reference,model:DATA.meta.model,source:DATA.meta.source,created:new Date().toISOString(),filters:{...F,ds:[...F.ds],el:[...F.el],hide:[...F.hide],src:[...F.src]},saddle_ids:IDX.map(i=>R.sid[i])},null,1),"application/json");
+  download(name,JSON.stringify({description:describe(),count:IDX.length,reference:DATA.meta.reference,model:DATA.meta.model,source:DATA.meta.source,created:new Date().toISOString(),filters:{...F,ds:[...F.ds],el:[...F.el],hide:[...F.hide]},saddle_ids:IDX.map(i=>R.sid[i])},null,1),"application/json");
   $("#savehint").innerHTML=`Saved ${int(IDX.length)} reactions. Re-score on them:<br><code>saddlebench score --dataset ${DATA.meta.scope||"all"} --submission-dir YOUR_DIR --references ${name}</code>`};
-$("#csv").onclick=()=>{const mi=S.method;const head=["case_id","structure","saddle_id","barrier_eV","reverse_barrier_eV","product_vs_seed_eV","movers_0p3A","participation","max_move_A","moving_elements","notes","source",...M.map(m=>"found_"+m.id)];
-  const lines=[head.join(",")].concat(IDX.map(i=>[R.case[i],C[R.case[i]].parent,R.sid[i],R.b[i],R.rb[i]??"",R.pe[i]??"",R.mv[i],R.pr[i],R.dmax[i],R.el[i].join(" "),R.flags[i].join(" "),R.src[i],...M.map((m,j)=>R.found[i][j]<0?"":R.found[i][j]>=S.cut?1:0)].join(",")));
+$("#csv").onclick=()=>{const mi=S.method;const head=["case_id","formula","structure","saddle_id","barrier_eV","reverse_barrier_eV","product_vs_seed_eV","movers_0p3A","participation","max_move_A","moving_elements","notes",...M.map(m=>"found_"+m.id)];
+  const lines=[head.join(",")].concat(IDX.map(i=>[R.case[i],C[R.case[i]].formula,C[R.case[i]].parent,R.sid[i],R.b[i],R.rb[i]??"",R.pe[i]??"",R.mv[i],R.pr[i],R.dmax[i],R.el[i].join(" "),R.flags[i].join(" "),...M.map((m,j)=>R.found[i][j]<0?"":R.found[i][j]>=S.cut?1:0)].join(",")));
   download("saddlebench_reactions.csv",lines.join("\n"),"text/csv")};
 // ---------- detail + viewer
 const CPK={H:"#e8e8e8",Li:"#cc80ff",C:"#5a5a5a",N:"#3050f8",O:"#ff3d3d",F:"#90e050",Na:"#ab5cf2",Mg:"#8aff00",Al:"#bfa6a6",Si:"#f0c8a0",P:"#ff8000",S:"#e6c619",Cl:"#1ff01f",K:"#8f40d4",Ca:"#3dff00",Ti:"#bfc2c7",V:"#a6a6ab",Cr:"#8a99c7",Mn:"#9c7ac7",Fe:"#e06633",Co:"#f090a0",Ni:"#50d050",Cu:"#c88033",Zn:"#7d80b0",Sr:"#00ff00",Zr:"#94e0e0",Mo:"#54b5b5",Ru:"#248f8f",Rh:"#0a7d8c",Pd:"#006985",Ag:"#c0c0c0",Pt:"#d0d0e0",Au:"#ffd123",Ir:"#175487",Os:"#266696",Nb:"#73c2c9",Sn:"#668080",La:"#70d4ff",Ce:"#ffffc7",Ba:"#00c900",Ga:"#c28f8f",Ge:"#668f8f",Se:"#ffa100",Br:"#a62929",Y:"#94ffff",W:"#2194d6",Ta:"#4da6ff",Hf:"#4dc2ff",Sc:"#e6e6e6",Bi:"#9e4fb5",Sb:"#9e63b5",In:"#a67573",Cd:"#ffd98f",Te:"#d47a00",I:"#940094",Cs:"#57178f",Rb:"#702eb0",B:"#ffb5b5",Be:"#c2ff00"};
@@ -384,9 +381,9 @@ function loop(){if(!V.playing)return;const p=((performance.now()-V.t0)/2400)%2;V
 function openDetail(i){
   if(location.hash!=="#r="+R.sid[i])history.replaceState(null,"","#r="+R.sid[i]);
   S.sel=i;table();const c=C[R.case[i]];V.i=i;V.frame=1;V.t=1;V.playing=false;$("#play").textContent="Play";$("#frame")._sync();
-  $("#dtitle").textContent=R.case[i];$("#dsub").textContent=c.parent;
+  $("#dtitle").innerHTML=fml(c.formula);$("#dsub").textContent=nm(c)+" · "+(DSL[c.dataset]||c.dataset);
   const mi=S.method,rate=W[i]/Math.max(...IDX.map(j=>W[j]));
-  const rows=[["Barrier",fmt(R.b[i],3)+" eV"],["Reverse barrier",R.rb[i]==null?"–":fmt(R.rb[i],3)+" eV"],["Product vs seed",R.pe[i]==null?"–":fmt(R.pe[i],3)+" eV"],["Atoms moving > 0.3 Å",R.mv[i]],["Participation ratio",fmt(R.pr[i],1)],["Largest move",fmt(R.dmax[i],2)+" Å"],["Moving elements",R.el[i].join(" ")],["Notes",R.flags[i].map(f=>(FLAG[f]||[f=="order_unverified"?"Hessian not checked":f])[0]).join(", ")||"–"],["Found by (reference)",R.src[i]=="hot"?"uma-s-1p2 hot start":"two-arm campaign"],["Saddle id",`<code>${R.sid[i]}</code>`]];
+  const rows=[["Barrier",fmt(R.b[i],3)+" eV"],["Reverse barrier",R.rb[i]==null?"–":fmt(R.rb[i],3)+" eV"],["Product vs seed",R.pe[i]==null?"–":fmt(R.pe[i],3)+" eV"],["Atoms moving > 0.3 Å",R.mv[i]],["Participation ratio",fmt(R.pr[i],1)],["Largest move",fmt(R.dmax[i],2)+" Å"],["Moving elements",R.el[i].join(" ")],["Notes",R.flags[i].filter(f=>f!="order_unverified").map(f=>(FLAG[f]||[f])[0]).join(", ")||"–"],["Saddle id",`<code>${R.sid[i]}</code>`],["Case",`${R.case[i]} <span class="muted">${esc(c.parent)}</span>`]];
   $("#facts").innerHTML=rows.map(([a,b])=>`<div>${a}</div><div>${b}</div>`).join("");
   $("#mlist").innerHTML=M.length?"<div class='muted' style='margin-bottom:4px'>Methods at "+["","0.20","0.10","0.05"][S.cut]+" Å</div>"+M.map((m,j)=>`<div><span class="dot ${R.found[i][j]>=S.cut?"f":"m"}" ${R.found[i][j]<0?'style="background:#f0f2f6;border:0"':""}></span>${esc(m.label)} <span class="muted">${R.found[i][j]<0?"did not run on this seed":R.found[i][j]?"within "+["","0.20","0.10","0.05"][R.found[i][j]]+" Å":"not found"}</span></div>`).join(""):"";
   $("#drawer").classList.add("open");
