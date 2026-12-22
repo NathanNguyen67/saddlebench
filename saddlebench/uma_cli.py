@@ -26,14 +26,19 @@ def write_report(args, scoring, rows, matched, dataset):
             scoring, {mid for mid, _ in matched}, cache_dir=args.cache_dir, workers=args.workers)
     if not comparison:
         write_scoreboard(args.html, scoring, rows, dataset=dataset, matched=matched, labels=labels,
-                         cache_dir=args.cache_dir, explorer_payloads=args.explorer_dir)
+                         cache_dir=args.cache_dir, explorer_payloads=args.explorer_dir, links=_links(args))
         return
     submitted = [dict(row, method_id="submission", geometry_source="submission") for row in rows]
     combined = sorted(comparison + submitted, key=lambda row: (row["parent_id"], row["method_id"] != "submission",
                                                                row["method_id"]))
     write_scoreboard(args.html, scoring, combined, dataset=dataset, baseline=True,
                      matched={**baseline_matched, **matched}, timelines=timelines, labels=labels,
-                     cache_dir=args.cache_dir, explorer_payloads=args.explorer_dir)
+                     cache_dir=args.cache_dir, explorer_payloads=args.explorer_dir, links=_links(args))
+
+
+def _links(args):
+    """--link LABEL=HREF pairs for the scoreboard header (e.g. the analyzer and explorer pages beside it)."""
+    return [tuple(x.split("=", 1)) for x in (getattr(args, "link", None) or []) if "=" in x]
 
 
 def score_case(scoring, seed, scorer, path, *, group_outside):
@@ -133,6 +138,8 @@ def main(argv):
     parser.add_argument("--physical-pes-calls", type=int, help="Reported total physical PES calls for --case-id")
     parser.add_argument("--output", type=Path, help="JSON for --case-id or CSV for --dataset")
     parser.add_argument("--html", type=Path, help="Also write an interactive HTML scoreboard")
+    parser.add_argument("--link", action="append", metavar="LABEL=HREF",
+                        help="Header link on the HTML scoreboard (repeatable), e.g. \"Analyze reactions=saddlebench_analyzer.html\"")
     parser.add_argument("--cache-dir", type=Path)
     parser.add_argument("--confident-only", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--include-unconfident", action="store_true", help="Also score published seeds below confidence")

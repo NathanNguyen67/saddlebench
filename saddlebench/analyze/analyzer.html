@@ -109,7 +109,7 @@ code{background:#f1f3f7;border-radius:5px;padding:1px 5px;font-size:12.5px}
 <body>
 <header>
   <h1>SaddleBench</h1>
-  <span class="sub" id="hdrsub"></span>
+  <span class="sub" id="hdrsub"></span><span class="sub" id="hdrlinks"></span>
   <span class="seg" id="tab" style="margin-left:8px"></span>
   <span class="spacer"></span>
   <label class="kv">Method <select id="method"></select></label>
@@ -209,6 +209,7 @@ const S={method:M.length?0:-1,cut:1,show:"missed",by:"b",sort:{k:"b",d:1},limit:
 const F0=()=>({ds:new Set(),b0:"",b1:"",m0:"",m1:"",el:new Set(),hide:new Set(),rb:"",p0:"",p1:"",d0:"",d1:"",q:""});
 let F=F0();
 // ---------- header + controls
+$("#hdrlinks").innerHTML=(DATA.meta.links||[]).map(([l,h])=>` · <a href="${esc(h)}">${esc(l)}</a>`).join("");
 $("#hdrsub").textContent=`${DATA.meta.model} · ${int(N)} reference saddles on ${Object.keys(C).length} seeds`+(DATA.meta.subset?` · subset ${DATA.meta.subset}`:"");
 const msel=$("#method");
 if(!M.length){msel.innerHTML="<option>no method scored</option>";msel.disabled=true}
@@ -383,7 +384,7 @@ function openDetail(i){
   S.sel=i;table();const c=C[R.case[i]];V.i=i;V.frame=1;V.t=1;V.playing=false;$("#play").textContent="Play";$("#frame")._sync();
   $("#dtitle").innerHTML=fml(c.formula);$("#dsub").textContent=nm(c)+" · "+(DSL[c.dataset]||c.dataset);
   const mi=S.method,rate=W[i]/Math.max(...IDX.map(j=>W[j]));
-  const rows=[["Barrier",fmt(R.b[i],3)+" eV"],["Reverse barrier",R.rb[i]==null?"–":fmt(R.rb[i],3)+" eV"],["Product vs seed",R.pe[i]==null?"–":fmt(R.pe[i],3)+" eV"],["Atoms moving > 0.3 Å",R.mv[i]],["Participation ratio",fmt(R.pr[i],1)],["Largest move",fmt(R.dmax[i],2)+" Å"],["Moving elements",R.el[i].join(" ")],["Notes",R.flags[i].filter(f=>f!="order_unverified").map(f=>(FLAG[f]||[f])[0]).join(", ")||"–"],["Saddle id",`<code>${R.sid[i]}</code>`],["Case",`${R.case[i]} <span class="muted">${esc(c.parent)}</span>`]];
+  const rows=[["Barrier",fmt(R.b[i],3)+" eV"],["Reverse barrier",R.rb[i]==null?"–":fmt(R.rb[i],3)+" eV"],["Product vs seed",R.pe[i]==null?"–":fmt(R.pe[i],3)+" eV"],["Atoms moving > 0.3 Å",R.mv[i]],["Participation ratio",fmt(R.pr[i],1)],["Largest move",fmt(R.dmax[i],2)+" Å"],["Moving elements",R.el[i].join(" ")],["Notes",R.flags[i].filter(f=>f!="order_unverified").map(f=>(FLAG[f]||[f])[0]).join(", ")||"–"],["Saddle id",`<code>${R.sid[i]}</code>`],["Case",`${R.case[i]}`]];
   if(DATA.meta.explorer&&c.slug)rows.unshift(["Explorer",`<a href="${esc(DATA.meta.explorer+c.slug)}.html#s=${encodeURIComponent(R.sid[i])}" target="_blank" rel="noopener">Open in SaddleMotif explorer ↗</a>`]);
   $("#facts").innerHTML=rows.map(([a,b])=>`<div>${a}</div><div>${b}</div>`).join("");
   $("#mlist").innerHTML=M.length?"<div class='muted' style='margin-bottom:4px'>Methods at "+["","0.20","0.10","0.05"][S.cut]+" Å</div>"+M.map((m,j)=>`<div><span class="dot ${R.found[i][j]>=S.cut?"f":"m"}" ${R.found[i][j]<0?'style="background:#f0f2f6;border:0"':""}></span>${esc(m.label)} <span class="muted">${R.found[i][j]<0?"did not run on this seed":R.found[i][j]?"within "+["","0.20","0.10","0.05"][R.found[i][j]]+" Å":"not found"}</span></div>`).join(""):"";

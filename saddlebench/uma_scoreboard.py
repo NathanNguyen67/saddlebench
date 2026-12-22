@@ -10,6 +10,7 @@ from saddlebench.scoring.uma import THRESHOLDS
 from saddlebench.uma_catalog import select_cases
 from saddlebench.uma_metrics import METHOD_LABELS, TEMPERATURE_K
 from saddlebench.explorer import write_explorer
+from saddlebench.uma_names import display_names
 
 
 PAGE = """<!doctype html>
@@ -51,6 +52,10 @@ td.identity { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; white
 #coverage-chart text { fill: #435b59; font-size: 14px; }
 #coverage-legend { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem; }
 [hidden] { display: none !important; }
+.nav a { font-weight: 600; margin-right: 4px; }
+table.summary th[scope="colgroup"] { text-align: center; border-bottom: 1px solid #cfdcd5; }
+tr.subhead th { text-align: left; font-weight: 600; background: #f4f7f5; padding-top: 10px; }
+details.muted summary { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -169,8 +174,11 @@ def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
     return f'<tr data-dataset="{escape(row["dataset"])}">{"".join(fields)}</tr>'
 
 
+_NAMES = {}
+
+
 def structure_cell(name, href=None):
-    shown = name.split(":", 1)[-1]
+    shown = _NAMES.get(name) or name.split(":", 1)[-1]
     if len(shown) > 30:
         shown = shown[:29].rstrip("_") + "…"
     if href:
@@ -190,60 +198,71 @@ def coverage_values(rows, cutoff, *, rate):
     )
 
 
+def _summary_rows(rows, scope, labels, *, show_su, common=None):
+    per_method = defaultdict(list)
+    for row in rows:
+        if scope == "all" or row["dataset"] == scope or (scope == "literature" and row["dataset"].startswith("lit_")):
+            if common is None or row["parent_id"] in common:
+                per_method[row["method_id"]].append(row)
+    ordered = sorted((m for m in labels if per_method[m]),
+                     key=lambda m: -(coverage_values(per_method[m], THRESHOLDS[0], rate=False)[0] or 0))
+    out = []
+    for method in ordered:
+        group = per_method[method]
+        hits = sum(row["reference_groups_found_0.20_A"] for row in group)
+        eligible = sum(row["eligible_reference_groups"] for row in group)
+        calls = [row.get("known_physical_pes_calls") for row in group]
+        complete = all(c not in (None, "") for c in calls) and not any(row.get("missing_physical_pes_calls") for row in group)
+        fields = [cell(labels[method]), cell(len(group), numeric=True), cell(f"{hits:,} of {eligible:,}", numeric=True)]
+        for rate in (False, True):
+            for cutoff in THRESHOLDS:
+                equal, pooled = coverage_values(group, cutoff, rate=rate)
+                fields.append(cell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", numeric=True))
+        fields.append(cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True))
+        if show_su:
+            sus = [row.get("service_units") for row in group]
+            fields.append(cell(f"{sum(float(x) for x in sus):,.2f}" if all(x not in (None, "") for x in sus) else "N/A", numeric=True))
+        out.append(fields)
+    return out
+
+
 def method_summary(rows, options, selected, labels=METHOD_LABELS):
-    tables = []
-    base_headers = ["Method", "Structures", "Reference saddles found (0.20 Å)", "Force calls", "SUs"]
-    for rate, title in ((False, "Coverage: every reference saddle counts once"),
-                        (True, "Rate-weighted coverage")):
-        headers = "".join(f'<th scope="col">{label}</th>' for label in
-                          base_headers + [f"{cutoff:.2f} Å" for cutoff in THRESHOLDS])
-        table = [f'<h2>{title}</h2><div class="scroll"><table><thead><tr>{headers}</tr></thead><tbody>']
-        for scope, _ in options:
-            per_method = defaultdict(list)
-            for row in rows:
-                if scope == "all" or row["dataset"] == scope or (
-                    scope == "literature" and row["dataset"].startswith("lit_")
-                ):
-                    per_method[row["method_id"]].append(row)
-            ordered = sorted(labels, key=lambda method: (
-                not per_method[method],
-                -(coverage_values(per_method[method], THRESHOLDS[0], rate=rate)[0] or 0),
-            ))
-            for method in ordered:
-                group = per_method[method]
-                if not group:
-                    continue      # a method without results for this selection (e.g. motif rows) is not shown
-                hits = sum(row["reference_groups_found_0.20_A"] for row in group)
-                eligible = sum(row["eligible_reference_groups"] for row in group)
-                calls = [row.get("known_physical_pes_calls") for row in group]
-                complete = all(c not in (None, "") for c in calls) and not any(row.get("missing_physical_pes_calls") for row in group)
-                sus = [row.get("service_units") for row in group]
-                su_ok = all(s not in (None, "") for s in sus)
-                fields = [cell(labels[method]), cell(len(group), numeric=True),
-                          cell(f"{hits} of {eligible}"),
-                          cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True),
-                          cell(f"{sum(float(s) for s in sus):,.2f}" if su_ok else "N/A", numeric=True)]
-                for cutoff in THRESHOLDS:
-                    equal, pooled = coverage_values(group, cutoff, rate=rate)
-                    fields.append(cell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", numeric=True))
-                hidden = "" if scope == selected else " hidden"
-                table.append(f'<tr data-scope="{escape(scope)}"{hidden}>{"".join(fields)}</tr>')
-        table.append("</tbody></table></div>")
-        tables.append("".join(table))
+    show_su = any(row.get("service_units") not in (None, "") for row in rows)
+    cut = [f"{c:.2f} Å" for c in THRESHOLDS]
+    head = ('<tr><th scope="col" rowspan="2">Method</th><th scope="col" rowspan="2">Structures</th>'
+            '<th scope="col" rowspan="2">Found (0.20 Å)</th><th scope="colgroup" colspan="3">Coverage</th>'
+            '<th scope="colgroup" colspan="3">Rate-weighted coverage</th><th scope="col" rowspan="2">Force calls</th>'
+            + ('<th scope="col" rowspan="2">SUs</th>' if show_su else "") + "</tr><tr>"
+            + "".join(f'<th scope="col">{c}</th>' for c in cut * 2) + "</tr>")
+    width = 10 + show_su
+    body = []
+    for scope, _ in options:
+        hidden = "" if scope == selected else " hidden"
+        for fields in _summary_rows(rows, scope, labels, show_su=show_su):
+            body.append(f'<tr data-scope="{escape(scope)}"{hidden}>{"".join(fields)}</tr>')
+        methods = {row["method_id"] for row in rows}
+        in_scope = [row for row in rows if scope == "all" or row["dataset"] == scope
+                    or (scope == "literature" and row["dataset"].startswith("lit_"))]
+        sets = [{row["parent_id"] for row in in_scope if row["method_id"] == m and row["eligible_reference_groups"]} for m in methods]
+        common = set.intersection(*sets) if sets and len(sets) > 1 else None
+        if common and any(len(x) != len(common) for x in sets):
+            body.append(f'<tr data-scope="{escape(scope)}"{hidden} class="subhead"><th colspan="{width}" scope="rowgroup">'
+                        f'Same structures: the {len(common)} every method ran on</th></tr>')
+            for fields in _summary_rows(rows, scope, labels, show_su=show_su, common=common):
+                body.append(f'<tr data-scope="{escape(scope)}"{hidden}>{"".join(fields)}</tr>')
     return f"""<section aria-label="Overall benchmark">
-<p><strong>Coverage</strong> is the fraction of reference saddles found: a reference saddle is found when a predicted
-frame lies within the matching tolerance (0.20, 0.10 or 0.05 Å core-drift maximum deviation) of it. Each cell shows
-<strong>equal weight per structure / pooled across structures</strong>.</p>
-<p class="muted">Rate-weighted coverage weights each reference saddle by exp(−barrier / k<sub>B</sub>T) at
-{TEMPERATURE_K} K, so the lowest barriers dominate. Force calls are physical energy and force evaluations summed over
-all attempts, including unsuccessful ones. <strong>SUs</strong> are TACC Lonestar6 service units: one GPU-hour is
-1 SU (an A100 node is 3 SU per hour with 3 GPUs) and one CPU core-hour is 0.143 / 16 = 0.0089 SU (a 16-core vm-small
-node is 0.143 SU per hour). Each search attempt is charged its share of the GPU: when several search processes shared
-one GPU, each instant of GPU time is split equally among them, so the total equals the GPUs' busy time (summed
-per-attempt wall time would count shared time several times). Motif-augmented rows add SaddleMotif proposals to the
-method's saddles: unoptimized guesses generated on CPU from that method's own saddles, so their force calls are N/A and
-their SUs add the SaddleMotif CPU core-hours to the search's. Compare rows on the same structures.</p>
-{''.join(tables)}
+<p><strong>Coverage</strong> is the share of reference saddles a method found (a predicted frame within 0.20, 0.10 or
+0.05 Å of the saddle). <strong>Rate-weighted</strong> weights each saddle by exp(−barrier / k<sub>B</sub>T) at
+{TEMPERATURE_K} K, so low barriers count most. Each cell is <strong>per structure (equal weight) / pooled</strong>.
+Methods that ran on different structures are also compared on the structures they share.</p>
+<details class="muted"><summary>How these are computed</summary>
+<p>Matching uses the core-drift maximum deviation (atoms at or below the median displacement define the drift). Force calls
+are physical energy and force evaluations summed over all attempts, including unsuccessful ones.
+<strong>SUs</strong> are TACC Lonestar6 service units: one GPU-hour is 1 SU (an A100 node is 3 SU per hour with 3 GPUs)
+and one CPU core-hour is 0.143 / 16 = 0.0089 SU. When several search processes shared one GPU, each instant of GPU time
+is split equally among them. Motif-augmented rows add SaddleMotif proposals (unoptimized guesses generated on CPU from
+the method's own saddles): their force calls are N/A and their SUs add the SaddleMotif CPU core-hours.</p></details>
+<div class="scroll"><table class="summary"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table></div>
 </section>"""
 
 
@@ -320,7 +339,7 @@ def seed_row(scoring, seed):
         f'<tr data-dataset="{escape(name)}" data-confidence="{status}">'
         f'{cell(seed["case_id"])}{cell(name)}{structure_cell(seed["parent_id"])}'
         f'<td class="{status}">{escape(confidence)}</td>'
-        f'{cell(seed.get("actual_random_tail"), numeric=True)}{cell(eligible, numeric=True)}</tr>'
+        f'{cell(eligible, numeric=True)}</tr>'
     )
 
 
@@ -336,10 +355,12 @@ def reference_line(scoring):
 
 
 def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=None, timelines=None,
-                     labels=None, cache_dir=None, explorer_payloads=None):
+                     labels=None, cache_dir=None, explorer_payloads=None, links=None):
     """Write the scoreboard HTML and, when matches are given, a structure explorer beside it (STEM-explorer/)."""
     labels = dict(labels or METHOD_LABELS)
     seeds = select_cases(scoring, confident_only=False)
+    _NAMES.update({p: n for p, (n, _) in display_names(sorted({seed["parent_id"] for seed in seeds})).items()})
+    nav = " · ".join(f'<a href="{escape(href, quote=True)}">{escape(label)}</a>' for label, href in (links or []))
     eligible = sum(bool(confidence_sources(seed)) for seed in seeds)
     names = sorted({scoring.datasets[seed["parent_id"]] for seed in seeds})
     options = [("all", "All datasets"), ("literature", "All literature datasets")]
@@ -373,6 +394,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
     with path.open("x", encoding="utf-8") as output:
         output.write(PAGE)
         output.write(f"""
+{f'<p class="nav">{nav}</p>' if nav else ''}
 <p>{eligible} of {len(seeds)} published seeds meet the benchmark confidence rule.</p>
 <p class="muted">A seed qualifies when the dataset marks it confident (its stop rule was met; MANIFEST rule 8).</p>
 <p class="muted">{'This run includes seeds below confidence.' if scoring.include_unconfident else 'This run uses confident seeds.'}</p>
@@ -405,7 +427,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
 <div id="seeds" class="scroll" tabindex="0" role="region" aria-label="Published seed catalog">
 <table><thead><tr>
 <th scope="col">Case</th><th scope="col">Dataset</th><th scope="col">Structure</th>
-<th scope="col">Confidence</th><th scope="col">Actual repeat tail</th><th scope="col">Eligible groups</th>
+<th scope="col">Confidence</th><th scope="col">Reference saddles</th>
 </tr></thead><tbody>{seeds_html}</tbody></table>
 </div>
 </section>

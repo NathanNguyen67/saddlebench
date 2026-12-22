@@ -181,7 +181,8 @@ def build_payload(args, dataset, scoring, seeds):
     meta = dict(reference=dataset.reference, model=dataset.model, source=dataset.provenance()["reference_source"],
                 generated=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), thresholds=list(THRESHOLDS),
                 methods=methods, scope=args.dataset, subset=str(args.references) if args.references else None,
-                kT_eV=8.617333e-5 * 423.0, explorer=args.explorer)
+                kT_eV=8.617333e-5 * 423.0, explorer=args.explorer,
+                links=[x.split("=", 1) for x in (args.link or []) if "=" in x])
     return dict(meta=meta, cases=cases, refs=cols)
 
 
@@ -197,6 +198,7 @@ def main(argv):
     parser.add_argument("--references", type=Path, help="Restrict to a saved reference subset")
     parser.add_argument("--no-baseline", action="store_true", help="Leave the baseline methods out")
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--link", action="append", metavar="LABEL=HREF", help="Header link (repeatable)")
     parser.add_argument("--explorer", help="Link prefix of the SaddleMotif explorer pages (e.g. saddlemotif_explorer/): each "
                         "reaction gets an Open in explorer link to PREFIX<seed page>.html#s=<saddle id>")
     add_reference_argument(parser)
