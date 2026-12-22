@@ -14,6 +14,8 @@ import re
 import sys
 
 import numpy as np
+
+from saddlebench.uma_names import display_names
 from ase.data import chemical_symbols
 from ase.io import iread
 
@@ -77,24 +79,6 @@ def submission_matches(scoring, seeds, directory):
     return out
 
 
-_LIT = None
-
-
-def seed_name(parent):
-    """Short human name for a seed: the literature code and system (B01, Li0.5FePO4) or dataset + structure id."""
-    global _LIT
-    if _LIT is None:
-        _LIT = json.loads(files("saddlebench.reference").joinpath("uma_literature.json").read_text())
-    m = re.search(r":([BCLO]\d\d)", parent)
-    if m and m.group(1) in _LIT:
-        system = re.sub(r"\s*\(.*\)$", "", _LIT[m.group(1)].get("system") or "")
-        token = re.split(r"_p?v20\d{6}", parent.partition(":")[2])[0]
-        token = re.sub(r"_cf$", "", re.sub(r"^([BCLO]\d\d)v\d+[a-z]?", r"\1", token))
-        return token, system
-    prefix, _, rest = parent.partition(":")
-    ident = re.split(r"_(?:pv|v|un|cf)20\d{6}|_cf_", rest)[0]
-    return f"{ {'mp20bat': 'MP', 'lemat': 'LeMat', 'oc20': 'OC20', 'oc22': 'OC22'}.get(prefix, prefix)} {ident}", ""
-
 
 def build_payload(args, dataset, scoring, seeds):
     methods, matched = [], {}
@@ -136,12 +120,14 @@ def build_payload(args, dataset, scoring, seeds):
                 want[other] = minima[other]
     frames = dict(dataset.frames({k: v for k, v in want.items() if v.get("geometry_path")}))
     cases = {}
+    names = display_names([s["parent_id"] for s in mids.values()])
     for mid, s in mids.items():
         a = frames[mid]
-        name, system = seed_name(s["parent_id"])
+        name, system = names[s["parent_id"]]
         cases[s["case_id"]] = dict(
             parent=s["parent_id"], dataset=scoring.datasets[s["parent_id"]], label=s.get("dataset_label"),
             formula=a.get_chemical_formula(mode="metal"), name=name, system=system,
+            slug=re.sub(r"[^A-Za-z0-9_.]+", "-", s["parent_id"]).strip("-"),
             confident=bool(confidence_sources(s)), n=len(a), Z=a.numbers.tolist(),
             cell=np.round(a.cell.array, 3).tolist(), pos=np.round(a.positions, 2).ravel().tolist(),
             submitted=bool(matched.get((mid, "submission"), {}).get("_file")) if args.submission_dir else None)
@@ -195,7 +181,7 @@ def build_payload(args, dataset, scoring, seeds):
     meta = dict(reference=dataset.reference, model=dataset.model, source=dataset.provenance()["reference_source"],
                 generated=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), thresholds=list(THRESHOLDS),
                 methods=methods, scope=args.dataset, subset=str(args.references) if args.references else None,
-                kT_eV=8.617333e-5 * 423.0)
+                kT_eV=8.617333e-5 * 423.0, explorer=args.explorer)
     return dict(meta=meta, cases=cases, refs=cols)
 
 
@@ -211,6 +197,8 @@ def main(argv):
     parser.add_argument("--references", type=Path, help="Restrict to a saved reference subset")
     parser.add_argument("--no-baseline", action="store_true", help="Leave the baseline methods out")
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--explorer", help="Link prefix of the SaddleMotif explorer pages (e.g. saddlemotif_explorer/): each "
+                        "reaction gets an Open in explorer link to PREFIX<seed page>.html#s=<saddle id>")
     add_reference_argument(parser)
     args = parser.parse_args(argv)
     if args.html.exists():
