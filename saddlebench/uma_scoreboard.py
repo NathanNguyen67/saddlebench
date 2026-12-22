@@ -149,6 +149,10 @@ def cell(value, *, numeric=False):
     return f"<td{attr}>{escape(str(value)) if value is not None else '—'}</td>"
 
 
+def kcell(value, kind):
+    return f'<td class="number k-{kind}">{escape(str(value)) if value is not None else "—"}</td>'
+
+
 def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
     fields = [cell(row["dataset"])]
     if not baseline:
@@ -157,14 +161,18 @@ def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
     method = row.get("method_id", "submission")
     href = f"{page}#m={quote(method)}&missed=1" if page else None
     fields.append(structure_cell(row["parent_id"], href))
+    fields.append(f'<td class="formula">{escape(_FORMULAS.get(row["parent_id"], ""))}</td>')
     if baseline:
         fields.append(cell(labels.get(row["method_id"], row["method_id"])))
         fields.extend(cell(row.get(key), numeric=True) for key in ("attempts", "converged"))
     fields.append(cell(row["predictions_scored"], numeric=True))
     eligible = row["eligible_reference_groups"]
+    weight = row.get("eligible_rate_weight")
     for threshold in THRESHOLDS:
         found = row[f"reference_groups_found_{threshold:.2f}_A"]
-        fields.append(cell(f"{found}/{eligible} ({found / eligible:.1%})" if eligible else None, numeric=True))
+        fields.append(kcell(f"{found}/{eligible} ({found / eligible:.1%})" if eligible else None, "cov"))
+        hit = row.get(f"found_rate_weight_{threshold:.2f}_A")
+        fields.append(kcell(f"{hit / weight:.1%}" if weight and hit is not None else None, "rate"))
     fields.append(cell(row["outside_reference_predictions"], numeric=True))
     calls = row.get("known_physical_pes_calls")
     missing = row.get("missing_physical_pes_calls")
@@ -175,6 +183,17 @@ def result_row(row, *, baseline, pages=None, labels=METHOD_LABELS):
 
 
 _NAMES = {}
+_FORMULAS = {}
+
+
+def seed_formulas(scoring, seeds):
+    """Chemical formula of each seed (from its geometry), keyed by parent id."""
+    rows = {seed["minimum_id"]: seed for seed in seeds if seed.get("geometry_path")}
+    try:
+        frames = dict(scoring.dataset.frames(rows))
+    except Exception:                       # a reference without seed geometries: no formula column values
+        return {}
+    return {rows[mid]["parent_id"]: atoms.get_chemical_formula(mode="metal") for mid, atoms in frames.items()}
 
 
 def structure_cell(name, href=None):
@@ -217,7 +236,7 @@ def _summary_rows(rows, scope, labels, *, show_su, common=None):
         for rate in (False, True):
             for cutoff in THRESHOLDS:
                 equal, pooled = coverage_values(group, cutoff, rate=rate)
-                fields.append(cell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", numeric=True))
+                fields.append(kcell(f"{equal:.1%} / {pooled:.1%}" if equal is not None else "N/A", "rate" if rate else "cov"))
         fields.append(cell(f"{int(sum(calls)):,}" if complete else "N/A", numeric=True))
         if show_su:
             sus = [row.get("service_units") for row in group]
@@ -227,14 +246,16 @@ def _summary_rows(rows, scope, labels, *, show_su, common=None):
 
 
 def method_summary(rows, options, selected, labels=METHOD_LABELS):
-    show_su = any(row.get("service_units") not in (None, "") for row in rows)
+    show_su = True
     cut = [f"{c:.2f} Å" for c in THRESHOLDS]
     head = ('<tr><th scope="col" rowspan="2">Method</th><th scope="col" rowspan="2">Structures</th>'
-            '<th scope="col" rowspan="2">Found (0.20 Å)</th><th scope="colgroup" colspan="3">Coverage</th>'
-            '<th scope="colgroup" colspan="3">Rate-weighted coverage</th><th scope="col" rowspan="2">Force calls</th>'
+            '<th scope="col" rowspan="2">Found (0.20 Å)</th><th scope="colgroup" colspan="3" class="k-cov">Coverage</th>'
+            '<th scope="colgroup" colspan="3" class="k-rate">Rate-weighted coverage</th><th scope="col" rowspan="2">Force calls</th>'
             + ('<th scope="col" rowspan="2">SUs</th>' if show_su else "") + "</tr><tr>"
-            + "".join(f'<th scope="col">{c}</th>' for c in cut * 2) + "</tr>")
-    width = 10 + show_su
+            + "".join(f'<th scope="col" class="k-cov">{c}</th>' for c in cut)
+            + "".join(f'<th scope="col" class="k-rate">{c}</th>' for c in cut) + "</tr>")
+    width = 7 + show_su
+    no_su = not any(row.get("service_units") not in (None, "") for row in rows)
     body = []
     for scope, _ in options:
         hidden = "" if scope == selected else " hidden"
@@ -251,10 +272,13 @@ def method_summary(rows, options, selected, labels=METHOD_LABELS):
             for fields in _summary_rows(rows, scope, labels, show_su=show_su, common=common):
                 body.append(f'<tr data-scope="{escape(scope)}"{hidden}>{"".join(fields)}</tr>')
     return f"""<section aria-label="Overall benchmark">
-<p><strong>Coverage</strong> is the share of reference saddles a method found (a predicted frame within 0.20, 0.10 or
-0.05 Å of the saddle). <strong>Rate-weighted</strong> weights each saddle by exp(−barrier / k<sub>B</sub>T) at
-{TEMPERATURE_K} K, so low barriers count most. Each cell is <strong>per structure (equal weight) / pooled</strong>.
-Methods that ran on different structures are also compared on the structures they share.</p>
+<p class="k-cov"><strong>Coverage</strong> is the share of reference saddles a method found (a predicted frame within
+0.20, 0.10 or 0.05 Å of the saddle). Each cell is <strong>per structure (equal weight) / pooled</strong>.</p>
+<p class="k-rate"><strong>Rate-weighted coverage</strong> weights each reference saddle by exp(−barrier / k<sub>B</sub>T)
+at {TEMPERATURE_K} K, so the saddles that matter most for kinetics (low barriers) count most. Each cell is
+<strong>per structure (equal weight) / pooled</strong>.</p>
+<p class="muted">Methods that ran on different structures are also compared on the structures they share.
+{"SUs are N/A here: the baseline attempts for this reference (the Dec 2026 two-arm campaign) do not record each attempt's share of its GPU, so service units cannot be computed yet." if no_su else ""}</p>
 <details class="muted"><summary>How these are computed</summary>
 <p>Matching uses the core-drift maximum deviation (atoms at or below the median displacement define the drift). Force calls
 are physical energy and force evaluations summed over all attempts, including unsuccessful ones.
@@ -338,6 +362,7 @@ def seed_row(scoring, seed):
     return (
         f'<tr data-dataset="{escape(name)}" data-confidence="{status}">'
         f'{cell(seed["case_id"])}{cell(name)}{structure_cell(seed["parent_id"])}'
+        f'<td class="formula">{escape(_FORMULAS.get(seed["parent_id"], ""))}</td>'
         f'<td class="{status}">{escape(confidence)}</td>'
         f'{cell(eligible, numeric=True)}</tr>'
     )
@@ -359,6 +384,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
     """Write the scoreboard HTML and, when matches are given, a structure explorer beside it (STEM-explorer/)."""
     labels = dict(labels or METHOD_LABELS)
     seeds = select_cases(scoring, confident_only=False)
+    _FORMULAS.update(seed_formulas(scoring, seeds))
     _NAMES.update({p: n for p, (n, _) in display_names(sorted({seed["parent_id"] for seed in seeds})).items()})
     nav = " · ".join(f'<a href="{escape(href, quote=True)}">{escape(label)}</a>' for label, href in (links or []))
     eligible = sum(bool(confidence_sources(seed)) for seed in seeds)
@@ -370,12 +396,15 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
         for value, label in options
     )
     headers = (
-        ["Dataset", "Structure", "Method", "Attempts", "Converged"] if baseline
-        else ["Dataset", "Case", "Structure"]
+        ["Dataset", "Structure", "Formula", "Method", "Attempts", "Converged"] if baseline
+        else ["Dataset", "Case", "Structure", "Formula"]
     )
-    headers += ["Predictions compared", *[f"Found at {t:.2f} Å" for t in THRESHOLDS], "Unmatched frames"]
-    headers += ["Force calls", "SUs"]
-    result_headers = "".join(f'<th scope="col">{name}</th>' for name in headers)
+    head = [f'<th scope="col">{name}</th>' for name in headers] + ['<th scope="col">Predictions compared</th>']
+    for t in THRESHOLDS:
+        head += [f'<th scope="col" class="k-cov">Found at {t:.2f} Å</th>',
+                 f'<th scope="col" class="k-rate">Rate-weighted at {t:.2f} Å</th>']
+    head += [f'<th scope="col">{name}</th>' for name in ("Unmatched frames", "Force calls", "SUs")]
+    result_headers = "".join(head)
     pages, missed_link = {}, ""
     if matched:
         explorer = path.with_name(path.stem + "-explorer")
@@ -401,6 +430,10 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
 </header>
 <div class="controls">
 <label for="dataset">Dataset<select id="dataset">{option_html}</select></label>
+<label for="measure">Show<select id="measure">
+<option value="cov">Coverage</option>
+<option value="rate">Rate-weighted coverage</option>
+</select></label>
 <label for="confidence">Seeds<select id="confidence">
 <option value="all">All confidence statuses</option>
 <option value="eligible">Eligible only</option>
@@ -426,7 +459,7 @@ def write_scoreboard(path, scoring, rows, *, dataset, baseline=False, matched=No
 <p class="muted" id="seed-count" aria-live="polite">{len(seeds)} seeds shown</p>
 <div id="seeds" class="scroll" tabindex="0" role="region" aria-label="Published seed catalog">
 <table><thead><tr>
-<th scope="col">Case</th><th scope="col">Dataset</th><th scope="col">Structure</th>
+<th scope="col">Case</th><th scope="col">Dataset</th><th scope="col">Structure</th><th scope="col">Formula</th>
 <th scope="col">Confidence</th><th scope="col">Reference saddles</th>
 </tr></thead><tbody>{seeds_html}</tbody></table>
 </div>
@@ -440,3 +473,15 @@ Run your search and save one saddle per frame, preserving atom order, cell, and 
 </section>
 """)
         output.write(FILTER)
+        output.write("""<style>
+body[data-measure="rate"] .k-cov, body:not([data-measure="rate"]) .k-rate { display: none; }
+td.formula { white-space: nowrap; }
+</style>
+<script>
+(() => {
+  const m = document.getElementById("measure");
+  const set = () => { document.body.dataset.measure = m.value; };
+  m.addEventListener("change", set); set();
+})();
+</script>
+""")

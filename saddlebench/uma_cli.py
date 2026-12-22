@@ -18,7 +18,7 @@ SUBMISSION_LABEL = "Your submission"
 
 def write_report(args, scoring, rows, matched, dataset):
     """HTML scoreboard for a submission, beside the published four-method baseline on the same seeds."""
-    labels = {**METHOD_LABELS, "submission": SUBMISSION_LABEL}
+    labels = {**METHOD_LABELS, "submission": getattr(args, "label", None) or SUBMISSION_LABEL}
     comparison, baseline_matched, timelines = [], {}, {}
     if not args.no_baseline:
         from saddlebench.uma_baseline import default_comparison
@@ -138,6 +138,7 @@ def main(argv):
     parser.add_argument("--physical-pes-calls", type=int, help="Reported total physical PES calls for --case-id")
     parser.add_argument("--output", type=Path, help="JSON for --case-id or CSV for --dataset")
     parser.add_argument("--html", type=Path, help="Also write an interactive HTML scoreboard")
+    parser.add_argument("--label", help="Name of the submitted method on the HTML scoreboard (default: Your submission)")
     parser.add_argument("--link", action="append", metavar="LABEL=HREF",
                         help="Header link on the HTML scoreboard (repeatable), e.g. \"Analyze reactions=saddlebench_analyzer.html\"")
     parser.add_argument("--cache-dir", type=Path)
