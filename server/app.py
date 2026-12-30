@@ -10,12 +10,14 @@ Matching is saddlebench's own core_drift_maxdev, cutoff 0.20 A. Fingerprints com
 almost every pair (a necessary condition, so no match is ever dropped); see fingerprint(). A group counts once however many uploaded frames match it.
 Twin rule: a frame that matches no reference saddle at 0.20 A still finds the closest one within 0.50 A whose barrier is within 5 meV
 (barrier = energy= in the uploaded file minus e0). Frames without an energy get the 0.20 A test only.
+Starting minimum: a frame closer to the starting minimum than to a saddle counts for that saddle only by the twin rule, so its barrier has to agree (some saddles lie within 0.20 A of the minimum).
+The minima are the ones the site hands out (site/downloads/saddlebench20_minima.zip, or SB_MINIMA_PATH).
 
 POST /score  multipart field "files" (one or more extended XYZ files; the site names them "<case>__<original name>")
   -> {"<case>": {"frames": n, "found": k, "total": m}, ..., "_meta": {...}}   (all 20 cases always present)
 GET  /health -> {"ok": true, ...}
 """
-import base64, io, json, os, re, threading, time
+import base64, io, json, os, re, threading, time, zipfile
 import numpy as np
 from ase.cell import Cell
 from ase.data import atomic_numbers
@@ -56,6 +58,10 @@ def load_key():
         path = hf_hub_download(os.environ["SB_KEY_REPO"], os.environ.get("SB_KEY_FILE", "sb20_key.json"), repo_type="dataset",
                                revision=os.environ.get("SB_KEY_REVISION"), token=os.environ.get("HF_TOKEN"))
     raw = json.load(open(path))
+    here = os.path.dirname(os.path.abspath(__file__))
+    minima = next(p for p in (os.environ.get("SB_MINIMA_PATH"), here + "/minima.zip", here + "/../site/downloads/saddlebench20_minima.zip") if p and os.path.exists(p))
+    with zipfile.ZipFile(minima) as z:
+        start = {os.path.basename(n)[:-4]: read(io.StringIO(z.read(n).decode()), format="extxyz") for n in z.namelist() if n.endswith(".xyz")}
     key = {}
     for case, k in raw.items():
         n = len(k["numbers"]); cell = np.asarray(k["cell"], float); pbc = [bool(x) for x in k["pbc"]]
@@ -63,6 +69,9 @@ def load_key():
             numbers=nums, positions_angstrom=pos, cell_angstrom=cl, pbc=pb, fixed_indices=[], constraints_known=True)
         refs = [geo(np.frombuffer(base64.b64decode(r["p"]), "<f4").reshape(n, 3).astype(float).tolist()) for r in k["refs"]]
         key[case] = dict(e0=k.get("e0"), barrier=[r["b"] for r in k["refs"]], group=[r.get("g", i) for i, r in enumerate(k["refs"])], total=len({r.get("g", i) for i, r in enumerate(k["refs"])}), numbers=np.asarray(k["numbers"]), cell=cell, pbc=pbc, geo=geo, refs=[prepare_geometry(r) for r in refs])
+        a = start[case]                                            # a missing or different minimum must stop the server, not switch the rule off
+        if (a.numbers != key[case]["numbers"]).any() or np.abs(a.cell.array - cell).max() > 1e-3: raise ValueError(f"{case}: starting minimum does not fit the key")
+        key[case]["start"] = a.positions[None]
         if refs:
             k = key[case]; k["group"] = np.array(k["group"]); k["barrier"] = np.array(k["barrier"], float)
             low = {int(g): k["barrier"][k["group"] == g].min() for g in set(k["group"].tolist())}      # each group counts once, at its lowest barrier
@@ -170,7 +179,11 @@ def score_case(case, frames, deadline=float("inf"), few=8):
         f, r = new(f, r)
         if not len(f): continue
         d = np.concatenate([_measure_packed(list(zip(f[i:i + 64], r[i:i + 64])), X, k["pos"], k["cell"], k["refs"][0].pbc, prepared=k["refs"][0]) for i in range(0, len(f), 64)])
-        hit = d <= CUTOFF; found.update(group[r[hit]].tolist()); direct = np.zeros(len(part), bool); direct[f[hit]] = True
+        close = (d <= CUTOFF) | (twin[f, r] & (d <= TWIN_CUTOFF)); f, r, d = f[close], r[close], d[close]
+        if not len(f): continue
+        u, back = np.unique(f, return_inverse=True)                     # closer to the starting minimum than to the saddle: position alone is not enough
+        d0 = np.concatenate([_measure_packed([(i, 0) for i in u[a:a + 64]], X, k["start"], k["cell"], k["refs"][0].pbc, prepared=k["refs"][0]) for a in range(0, len(u), 64)])[back]
+        hit = (d <= CUTOFF) & (d <= d0); found.update(group[r[hit]].tolist()); direct = np.zeros(len(part), bool); direct[f[hit]] = True
         best = {}                                                       # twin rule: nearest saddle with the same barrier, if none matched directly
         for i, j, x in zip(f, r, d):
             if not direct[i] and twin[i, j] and x <= TWIN_CUTOFF and (i not in best or (x, j) < best[i]): best[i] = (x, j)
