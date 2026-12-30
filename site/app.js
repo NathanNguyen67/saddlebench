@@ -341,6 +341,21 @@ function explorerLink(s) {
   const ex = CONFIG.explorer; const f = ex && ex.files && ex.files[s.case];
   return f ? `<a href="${ex.base}${f}" target="_blank" rel="noopener">Explore</a>` : "";
 }
+function renderBoards(yours) { // the front page and the results page show the same table; best first, methods not run yet at the bottom
+  const board = (yours ? [yours] : []).concat(BASE.map((b) => ({ ...b, n: b.score == null ? null : S.length })));
+  board.sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
+  let rank = 0;
+  const html = board.map((b) => {
+    const has = b.score != null; if (has) rank++;
+    return `<tr class="${b.you ? "you" : has ? "" : "pending"}"><td class="rank">${has ? rank : ""}</td>
+      <td>${esc(b.method)}${b.you ? '<span class="chip">You</span>' : b.kind ? `<span class="kind">${esc(b.kind)}</span>` : ""}</td>
+      <td class="r">${has ? pct(b.score) : "not run yet"}</td><td class="r">${has && b.found != null ? fmt(b.found) : "—"}</td>
+      <td class="r">${b.n != null ? b.n + " / " + S.length : "—"}</td></tr>`;
+  }).join("");
+  const text = BASE.some((b) => b.score == null) ? "Baseline methods will appear here once they have been run on the same 20 structures with the same budget." : "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
+  for (const t of ["board-body", "home-board"]) $(t).innerHTML = html;
+  for (const t of ["board-note", "home-note"]) $(t).textContent = text;
+}
 function showResults(rows) {
   lastRows = rows;
   const scored = rows.filter((r) => r.total > 0);
@@ -352,19 +367,7 @@ function showResults(rows) {
   const bad = entries.filter((e) => e.error);
   $("issues").hidden = !bad.length;
   $("issues").innerHTML = bad.length ? `<b>${bad.length} file${bad.length === 1 ? " was" : "s were"} not scored</b><ul>${bad.map((e) => `<li><code>${esc(e.name.split("/").pop())}</code> ${esc(e.error)}</li>`).join("")}</ul>` : "";
-  // scoreboard: your submission among the baselines, best first; methods not run yet at the bottom
-  const board = [{ method: "Your submission", you: true, score: mean, found, n: sent }]
-    .concat(BASE.map((b) => ({ ...b, n: b.score == null ? null : rows.length })));
-  board.sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
-  let rank = 0;
-  $("board-body").innerHTML = board.map((b) => {
-    const has = b.score != null; if (has) rank++;
-    return `<tr class="${b.you ? "you" : has ? "" : "pending"}"><td class="rank">${has ? rank : ""}</td>
-      <td>${esc(b.method)}${b.you ? '<span class="chip">You</span>' : b.kind ? `<span class="kind">${esc(b.kind)}</span>` : ""}</td>
-      <td class="r">${has ? pct(b.score) : "not run yet"}</td><td class="r">${has && b.found != null ? fmt(b.found) : "—"}</td>
-      <td class="r">${b.n != null ? b.n + " / " + rows.length : "—"}</td></tr>`;
-  }).join("");
-  $("board-note").textContent = BASE.some((b) => b.score == null) ? "Baseline methods will appear here once they have been run on the same 20 structures with the same budget." : "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
+  renderBoards({ method: "Your submission", you: true, score: mean, found, n: sent });
   const anyEx = rows.some((r) => explorerLink(r.s));
   $("ex-head").textContent = anyEx ? "" : "";
   $("res-body").innerHTML = rows.map((r) => {
@@ -386,7 +389,7 @@ function csv() {
 }
 
 /* ---------- wire up ---------- */
-renderGrid();
+renderGrid(); renderBoards();
 wake(); // start the scoring server while the visitor reads
 const drop = $("drop");
 $("files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
