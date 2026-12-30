@@ -340,7 +340,7 @@ window.addEventListener("popstate", () => showView(location.hash === "#results" 
 // The scoreboard and the per-structure bars, on the front page and on the results page. Clicking a method shows its bars; its Settings button opens what ran.
 let yours = null, chosen = (BASE[0] || {}).id, open = null;
 const methods = () => (yours ? [yours] : []).concat(BASE).sort((x, y) => y.score - x.score);
-const dl = (rows) => `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+const dl = (rows) => `<dl>${rows.map(([k, v, d]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${d ? `<span class="def${d === "default" ? "" : " not"}">${d}</span>` : ""}</dd>`).join("")}</dl>`;
 function renderBoards() {
   const rows = methods().map((b, i) => {
     const sel = b.id === chosen, shown = b.settings && b.id === open;
