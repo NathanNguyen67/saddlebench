@@ -338,8 +338,8 @@ function showView(v, push) {
 }
 window.addEventListener("popstate", () => showView(location.hash === "#results" && lastRows.length ? "results" : "home", false));
 // The scoreboard and the per-structure bars, on the front page and on the results page. Clicking a method shows its bars; its Settings button opens what ran.
-let yours = null, chosen = (BASE[0] || {}).id, open = null;
-const methods = () => (yours ? [yours] : []).concat(BASE).sort((x, y) => y.score - x.score);
+let yours = null, chosen = (BASE[0] || {}).id, open = null, all = false; // all: also the methods marked "more"
+const methods = () => (yours ? [yours] : []).concat(BASE.filter((b) => all || !b.more)).sort((x, y) => y.score - x.score);
 const dl = (rows) => `<dl>${rows.map(([k, v, d]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${d ? `<span class="def${d === "default" ? "" : " not"}">${d}</span>` : ""}</dd>`).join("")}</dl>`;
 function renderBoards() {
   const rows = methods().map((b, i) => {
@@ -363,6 +363,12 @@ function renderBoards() {
   for (const t of ["res-struct-title", "home-struct-title"]) $(t).textContent = "By structure: " + (b.you ? "your submission" : b.method);
   for (const t of ["res-note", "home-struct-note"]) $(t).textContent = note;
   for (const t of ["board-note", "home-note"]) $(t).textContent = "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Rate coverage is the share of the total reaction rate at 423 K that the found saddles carry, averaged the same way. Score differences below about 5 points are within the noise.";
+}
+function toggleAll(e) {
+  all = e.target.checked; for (const t of document.querySelectorAll(".all-toggle")) t.checked = all;
+  if (!methods().some((b) => b.id === chosen)) chosen = methods()[0].id;
+  if (!methods().some((b) => b.id === open)) open = null;
+  renderBoards();
 }
 function choose(e) {
   const tr = e.target.closest("tr.pick"); if (!tr) return;
@@ -396,6 +402,8 @@ function csv() {
 /* ---------- wire up ---------- */
 renderGrid(); renderBoards();
 for (const t of ["board-body", "home-board"]) $(t).addEventListener("click", choose);
+for (const t of document.querySelectorAll(".all-toggle")) { t.checked = false; t.addEventListener("change", toggleAll); }
+for (const t of document.querySelectorAll(".all-count")) t.textContent = `(${BASE.length})`;
 wake(); // start the scoring server while the visitor reads
 const drop = $("drop");
 $("files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });

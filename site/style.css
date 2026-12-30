@@ -113,6 +113,9 @@ nav a:hover { color: var(--ink); text-decoration: none; }
 .board tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .board .pick-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .board tr.sel .pick-btn { font-weight: 650; }
+.all-methods { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14.5px; cursor: pointer; }
+.all-methods input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.all-count { color: var(--muted); }
 .board .set-btn { margin-left: 12px; background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; }
 .board .set-btn:hover, .board .set-btn[aria-expanded="true"] { border-color: var(--accent); }
 .board tr.set td { background: #fff; padding: 18px 20px 20px; }
