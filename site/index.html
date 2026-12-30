@@ -73,12 +73,18 @@ ase.io.write("case0001.xyz", saddles)</pre>
 <section class="sec alt" id="scoreboard">
   <div class="wrap">
     <h2 class="sec-title">Scoreboard</h2>
-    <p class="sec-lead">Average fraction of the known saddles found within 50,000 force calls per structure.</p>
+    <p class="sec-lead">Average fraction of the known saddles found within 50,000 force calls per structure. Choose a method to see its settings and what it found.</p>
     <table class="board">
       <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
       <tbody id="home-board"></tbody>
     </table>
     <p class="note" id="home-note"></p>
+    <h3 class="sec-title small" id="home-struct-title"></h3>
+    <table class="res-table">
+      <thead><tr><th>Structure</th><th class="r">Found</th><th class="bar-col">Fraction found</th></tr></thead>
+      <tbody id="home-struct"></tbody>
+    </table>
+    <p class="note" id="home-struct-note"></p>
   </div>
 </section>
 
@@ -138,9 +144,9 @@ ase.io.write("case0001.xyz", saddles)</pre>
     </table>
     <p class="note" id="board-note"></p>
 
-    <h2 class="sec-title small">By structure</h2>
+    <h2 class="sec-title small" id="res-struct-title"></h2>
     <table class="res-table">
-      <thead><tr><th>Structure</th><th class="r">Frames</th><th class="r">Found</th><th class="bar-col">Fraction found</th><th class="ex-col" id="ex-head"></th></tr></thead>
+      <thead><tr><th>Structure</th><th class="r">Found</th><th class="bar-col">Fraction found</th></tr></thead>
       <tbody id="res-body"></tbody>
     </table>
     <p class="note" id="res-note"></p>

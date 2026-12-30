@@ -337,24 +337,38 @@ function showView(v, push) {
   window.scrollTo(0, 0);
 }
 window.addEventListener("popstate", () => showView(location.hash === "#results" && lastRows.length ? "results" : "home", false));
-function explorerLink(s) {
-  const ex = CONFIG.explorer; const f = ex && ex.files && ex.files[s.case];
-  return f ? `<a href="${ex.base}${f}" target="_blank" rel="noopener">Explore</a>` : "";
-}
-function renderBoards(yours) { // the front page and the results page show the same table; best first, methods not run yet at the bottom
-  const board = (yours ? [yours] : []).concat(BASE.map((b) => ({ ...b, n: b.score == null ? null : S.length })));
-  board.sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
-  let rank = 0;
-  const html = board.map((b) => {
-    const has = b.score != null; if (has) rank++;
-    return `<tr class="${b.you ? "you" : has ? "" : "pending"}"><td class="rank">${has ? rank : ""}</td>
-      <td>${esc(b.method)}${b.you ? '<span class="chip">You</span>' : b.kind ? `<span class="kind">${esc(b.kind)}</span>` : ""}</td>
-      <td class="r">${has ? pct(b.score) : "not run yet"}</td><td class="r">${has && b.found != null ? fmt(b.found) : "—"}</td>
-      <td class="r">${b.n != null ? b.n + " / " + S.length : "—"}</td></tr>`;
+// The scoreboard and the per-structure bars, on the front page and on the results page. Choosing a method opens its settings and shows its bars.
+let yours = null, chosen = (BASE[0] || {}).id, open = false;
+const methods = () => (yours ? [yours] : []).concat(BASE).sort((x, y) => y.score - x.score);
+const dl = (rows) => `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+function renderBoards() {
+  const rows = methods().map((b, i) => {
+    const sel = b.id === chosen, shown = sel && open && b.settings;
+    const name = b.settings ? `<button class="pick-btn" aria-expanded="${!!shown}">${esc(b.method)}</button>` : `<button class="pick-btn plain">${esc(b.method)}</button>`;
+    return `<tr class="pick ${b.you ? "you" : ""} ${sel ? "sel" : ""}" data-id="${b.id}"><td class="rank">${i + 1}</td>
+      <td>${name}${b.you ? '<span class="chip">You</span>' : `<span class="kind">${esc(b.kind)}</span>`}</td>
+      <td class="r">${pct(b.score)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? S.length} / ${S.length}</td></tr>` +
+      (shown ? `<tr class="set"><td colspan="5"><div class="set-grid"><div><h4>${esc(b.method)}</h4>${dl(b.settings)}</div><div><h4>Same for every baseline</h4>${dl(window.SB_COMMON || [])}</div></div>
+        <p class="set-more">Code and full configuration files: coming later.</p></td></tr>` : "");
   }).join("");
-  const text = BASE.some((b) => b.score == null) ? "Baseline methods will appear here once they have been run on the same 20 structures with the same budget." : "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
-  for (const t of ["board-body", "home-board"]) $(t).innerHTML = html;
-  for (const t of ["board-note", "home-note"]) $(t).textContent = text;
+  const b = methods().find((x) => x.id === chosen); const compare = yours && !b.you;
+  const bars = S.map((s) => {
+    const n = b.by[s.case] || 0, f = n / s.references, y = compare ? (yours.by[s.case] || 0) / s.references : 0;
+    return `<tr class="${b.you && !yours.frames[s.case] ? "none" : ""}"><td>${s.title}<span class="case">${s.case}</span></td><td class="r">${n} / ${s.references}</td>
+      <td><div class="bar"><div class="track"><div class="fill" style="width:${(100 * f).toFixed(1)}%"></div>${compare ? `<span class="mine" style="left:${(100 * y).toFixed(1)}%" title="You: ${yours.by[s.case] || 0} / ${s.references}"></span>` : ""}</div><span class="pct">${(100 * f).toFixed(0)}%</span></div></td></tr>`;
+  }).join("");
+  const note = compare ? "The black mark is your submission." : b.you && b.n < S.length ? "Structures you did not submit count as nothing found." : "";
+  for (const t of ["board-body", "home-board"]) $(t).innerHTML = rows;
+  for (const t of ["res-body", "home-struct"]) $(t).innerHTML = bars;
+  for (const t of ["res-struct-title", "home-struct-title"]) $(t).textContent = "By structure: " + (b.you ? "your submission" : b.method);
+  for (const t of ["res-note", "home-struct-note"]) $(t).textContent = note;
+  for (const t of ["board-note", "home-note"]) $(t).textContent = "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
+}
+function choose(e) {
+  const tr = e.target.closest("tr.pick"); if (!tr) return;
+  const id = tr.dataset.id; open = id === chosen ? !open : true; chosen = id;
+  const body = e.currentTarget.id, key = e.target.closest("button"); renderBoards();
+  if (key) document.querySelector(`#${body} tr[data-id="${id}"] button`).focus();
 }
 function showResults(rows) {
   lastRows = rows;
@@ -367,18 +381,8 @@ function showResults(rows) {
   const bad = entries.filter((e) => e.error);
   $("issues").hidden = !bad.length;
   $("issues").innerHTML = bad.length ? `<b>${bad.length} file${bad.length === 1 ? " was" : "s were"} not scored</b><ul>${bad.map((e) => `<li><code>${esc(e.name.split("/").pop())}</code> ${esc(e.error)}</li>`).join("")}</ul>` : "";
-  renderBoards({ method: "Your submission", you: true, score: mean, found, n: sent });
-  const anyEx = rows.some((r) => explorerLink(r.s));
-  $("ex-head").textContent = anyEx ? "" : "";
-  $("res-body").innerHTML = rows.map((r) => {
-    const f = r.total ? r.found / r.total : 0;
-    return `<tr class="${r.frames ? "" : "none"}"><td>${r.s.title}<span class="case">${r.s.case}</span></td>
-      <td class="r">${r.frames || "—"}</td><td class="r">${r.found} / ${r.total}</td>
-      <td><div class="bar"><div class="track"><div class="fill" style="width:${(100 * f).toFixed(1)}%"></div></div><span class="pct">${(100 * f).toFixed(0)}%</span></div></td>
-      <td class="r">${anyEx ? explorerLink(r.s) : ""}</td></tr>`;
-  }).join("");
-  $("res-note").textContent = (sent < rows.length ? "Structures you did not submit count as nothing found. " : "") +
-    (CONFIG.scoreUrl ? "" : "Preview: scored in your browser against a local copy of the reference saddles.");
+  yours = { id: "you", method: "Your submission", you: true, score: mean, found, n: sent, by: Object.fromEntries(rows.map((r) => [r.s.case, r.found])), frames: Object.fromEntries(rows.map((r) => [r.s.case, r.frames])) };
+  chosen = "you"; open = false; renderBoards();
   showView("results", true);
 }
 function csv() {
@@ -390,6 +394,7 @@ function csv() {
 
 /* ---------- wire up ---------- */
 renderGrid(); renderBoards();
+for (const t of ["board-body", "home-board"]) $(t).addEventListener("click", choose);
 wake(); // start the scoring server while the visitor reads
 const drop = $("drop");
 $("files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
