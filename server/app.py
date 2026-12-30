@@ -17,13 +17,14 @@ GET  /health -> {"ok": true, ...}
 """
 import base64, io, json, os, re, threading, time
 import numpy as np
-from ase import Atoms
+from ase.cell import Cell
 from ase.data import atomic_numbers
 from ase.io import read
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from saddlebench.matching.geometry import core_drift_maxdev_prepared, prepare_array_geometry, prepare_geometry
+from saddlebench.matching.batch_exact import _measure_packed
+from saddlebench.matching.geometry import prepare_array_geometry, prepare_geometry
 from scipy.spatial.distance import cdist
 
 CUTOFF = 0.20
@@ -65,7 +66,7 @@ def load_key():
             k = key[case]; k["group"] = np.array(k["group"]); k["barrier"] = np.array(k["barrier"], float)
             fp = fingerprint(k, np.array([r["positions_angstrom"] for r in refs]))
             k["order"] = np.argsort(-fp.std(axis=0).sum(1))        # atoms that differ most between saddles first: they rule out most pairs
-            k["fp"] = fp[:, k["order"]]
+            k["fp"] = fp[:, k["order"]]; k["pos"] = np.array([r.positions for r in k["refs"]])
     return key
 
 
@@ -93,23 +94,36 @@ def case_of(name, frames):
     return None
 
 
-def read_frames(text):
-    """The site's own files (columns: element x y z) are read directly; anything else goes through ASE."""
-    lines = text.split("\n"); out = []; i = 0
+class Frame:
+    """What scoring needs from an ase.Atoms, without the cost of building one."""
+    __slots__ = ("numbers", "positions", "cell", "info"); calc = None
+    def __init__(self, numbers, positions, cell, info): self.numbers, self.positions, self.cell, self.info = numbers, positions, cell, info
+    def __len__(self): return len(self.numbers)
+
+
+PLAIN = b"0123456789+-. \t\r\n"; LETTERS = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def read_frames(data):
+    """The site's own files (columns: element x y z, the same atoms in every frame) are read in one go; anything else goes through ASE."""
     try:
-        while i < len(lines):
-            if not lines[i].strip(): i += 1; continue
-            n = int(lines[i]); head = lines[i + 1]
-            if "Properties=species:S:1:pos:R:3 " not in head + " ": return read(io.StringIO(text), index=":", format="extxyz")
-            tok = " ".join(lines[i + 2:i + 2 + n]).split()
-            if n < 1 or len(tok) != 4 * n: raise ValueError(f"frame {len(out) + 1} is cut short")
-            cell = re.search(r'Lattice="([^"]+)"', head); energy = re.search(r"(?:^|\s)energy=(\S+)", head)
-            out.append(Atoms(numbers=[atomic_numbers[x] for x in tok[0::4]], positions=np.array([tok[1::4], tok[2::4], tok[3::4]], float).T,
-                             cell=np.array(cell.group(1).split(), float).reshape(3, 3) if cell else None, info={"energy": energy.group(1)} if energy else {}))
-            i += 2 + n
+        lines = data.rstrip().split(b"\n"); n = int(lines[0]); step = n + 2; count, rest = divmod(len(lines), step)
+        if n < 1 or rest: raise ValueError
+        names = [l.split(None, 1)[0].decode() for l in lines[2:step]]; numbers = np.array([atomic_numbers[x] for x in names])
+        heads = [h.decode() for h in lines[1::step]]
+        if any(int(x) != n for x in lines[0::step]) or any("Properties=species:S:1:pos:R:3 " not in h + " " for h in heads): raise ValueError
+        del lines[0::step]; del lines[0::step - 1]; body = b"\n".join(lines)
+        if body.translate(None, PLAIN) != "".join(names).encode() * count: raise ValueError      # other atoms, exponents or nan: not our plain format
+        X = np.fromstring(body.translate(None, LETTERS), sep=" ")
+        if len(X) != 3 * n * count: raise ValueError
+        X = X.reshape(count, n, 3); cells = {}; out = []
+        for h, x in zip(heads, X):
+            c = re.search(r'Lattice="([^"]+)"', h); c = c.group(1) if c else "0 0 0 0 0 0 0 0 0"; e = re.search(r"(?:^|\s)energy=(\S+)", h)
+            if c not in cells: cells[c] = Cell(np.array(c.split(), float).reshape(3, 3))
+            out.append(Frame(numbers, x, cells[c], {"energy": e.group(1)} if e else {}))
         return out
     except (ValueError, IndexError, KeyError):
-        return read(io.StringIO(text), index=":", format="extxyz")
+        return read(io.StringIO(data.decode("utf-8", "replace")), index=":", format="extxyz")
 
 
 def check(case, frames):
@@ -131,34 +145,33 @@ def energy_of(a):
     return e if np.isfinite(e) else None
 
 
-def score_case(case, frames, deadline=float("inf"), chunk=256, few=8):
+def score_case(case, frames, deadline=float("inf"), few=8):
     """Groups found by these frames."""
     k = KEY[case]; found = set()
     if not len(k["refs"]): return found
-    group, m = k["group"], len(k["refs"]); done = np.zeros(m, bool)     # done = its group is already found
-    for lo in range(0, len(frames), chunk):
-        part = frames[lo:lo + chunk]; X = np.array([a.positions for a in part]); fp = fingerprint(k, X)[:, k["order"]]
-        e = [energy_of(a) if k["e0"] is not None else None for a in part]
-        barrier = np.array([np.nan if x is None else x - k["e0"] for x in e])
-        low = cdist(fp[:, :few].reshape(len(part), -1), k["fp"][:, :few].reshape(m, -1), "chebyshev")
+    group, m = k["group"], len(k["refs"]); done = np.zeros(m, bool); lo, chunk = 0, 32      # done = its group is already found
+    while lo < len(frames):
+        if time.time() > deadline: raise HTTPException(413, f"scoring took longer than {MAX_SECONDS:g} s; upload fewer frames")
+        part = frames[lo:lo + chunk]; lo += chunk; chunk = min(2 * chunk, 256)              # small steps first, while most is still unfound
+        X = np.array([a.positions for a in part]); fp = fingerprint(k, X)[:, k["order"]]
+        e = [energy_of(a) if k["e0"] is not None else None for a in part]; barrier = np.array([np.nan if x is None else x - k["e0"] for x in e])
         twin = np.abs(barrier[:, None] - k["barrier"]) <= TWIN_EV       # False without an energy
-        f, r = np.nonzero(low <= np.where(twin, 2 * TWIN_CUTOFF, 2 * CUTOFF) + 1e-6)
-        keep = np.zeros(len(part), bool); keep[f[~done[r]]] = True; ok = keep[f]; f, r = f[ok], r[ok]      # frames that could add something
-        full = np.array([np.abs(fp[i] - k["fp"][j]).max() for i, j in zip(f, r)])                           # all atoms
-        for i in np.unique(f):
-            mine = f == i; js, d = r[mine], full[mine]
-            cand = js[d <= 2 * CUTOFF + 1e-6]; near = js[(d <= 2 * TWIN_CUTOFF + 1e-6) & twin[i, js]]
-            if done[cand].all() and done[near].all(): continue          # nothing new possible
-            if time.time() > deadline: raise HTTPException(413, f"scoring took longer than {MAX_SECONDS:g} s; upload fewer frames")
-            pq = prepare_array_geometry({**k["geo"](X[i]), "cell_angstrom": k["cell"]}); dist = {}
-            def dev(j):
-                if j not in dist: dist[j] = core_drift_maxdev_prepared(k["refs"][j], pq)
-                return dist[j]
-            hit = [j for j in cand if not done[j] and dev(j) <= CUTOFF]
-            if not hit and not done[near].all() and not any(dev(j) <= CUTOFF for j in cand):
-                x, j = min((dev(j), j) for j in near)
-                if x <= TWIN_CUTOFF: hit = [j]
-            if hit: found.update(group[hit].tolist()); done = np.isin(group, list(found))
+        reach = np.where(twin, 2 * TWIN_CUTOFF, 2 * CUTOFF) + 1e-6
+        f, r = np.nonzero(cdist(fp[:, :few].reshape(len(part), -1), k["fp"][:, :few].reshape(m, -1), "chebyshev") <= reach)
+        def new(f, r):                                                  # keep only frames that could still add something
+            keep = np.zeros(len(part), bool); keep[f[~done[r]]] = True; return f[keep[f]], r[keep[f]]
+        f, r = new(f, r)
+        for a in range(few, fp.shape[1], 64):                           # the other atoms
+            if not len(f): break
+            ok = np.abs(fp[f, a:a + 64] - k["fp"][r, a:a + 64]).reshape(len(f), -1).max(1) <= reach[f, r]; f, r = f[ok], r[ok]
+        f, r = new(f, r)
+        if not len(f): continue
+        d = np.concatenate([_measure_packed(list(zip(f[i:i + 64], r[i:i + 64])), X, k["pos"], k["cell"], k["refs"][0].pbc, prepared=k["refs"][0]) for i in range(0, len(f), 64)])
+        hit = d <= CUTOFF; found.update(group[r[hit]].tolist()); direct = np.zeros(len(part), bool); direct[f[hit]] = True
+        best = {}                                                       # twin rule: nearest saddle with the same barrier, if none matched directly
+        for i, j, x in zip(f, r, d):
+            if not direct[i] and twin[i, j] and x <= TWIN_CUTOFF and (i not in best or (x, j) < best[i]): best[i] = (x, j)
+        found.update(int(group[j]) for _, j in best.values()); done = np.isin(group, list(found))
     return found
 
 
@@ -190,7 +203,7 @@ async def score(request: Request, files: list[UploadFile] = File(...)):
         total += len(data)
         if total > MAX_TOTAL_MB * 2**20: raise HTTPException(413, f"upload larger than {MAX_TOTAL_MB:g} MB")
         try:
-            frames = await run_in_threadpool(read_frames, data.decode("utf-8", "replace"))
+            frames = await run_in_threadpool(read_frames, data)
         except Exception as e:
             problems[f.filename] = f"could not be read as extended XYZ ({type(e).__name__})"; continue
         if not frames: problems[f.filename] = "no frames"; continue
