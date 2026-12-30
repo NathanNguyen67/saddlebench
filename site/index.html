@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SaddleBench</title>
 <meta name="description" content="A benchmark for saddle-point search methods: 20 starting minima, a fixed force-call budget, and a reference set of every low-barrier saddle.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=dev">
 </head>
 <body>
 <header class="top">
@@ -26,7 +26,7 @@
   <div class="wrap">
     <h1>How many saddle points can your method find?</h1>
     <p class="lead">Start from 20 energy minima of real materials and surfaces. Search for saddle points with a fixed budget.
-      SaddleBench tells you how many of the known low-barrier saddles you found.</p>
+      SaddleBench tells you how many of the known saddles you found: those connected to the starting minimum, with a barrier below 1&nbsp;eV.</p>
     <ul class="facts">
       <li><b>20</b> starting minima</li>
       <li><b id="n-ref">952</b> saddles to find</li>
@@ -73,9 +73,9 @@ ase.io.write("case0001.xyz", saddles)</pre>
 <section class="sec alt" id="scoreboard">
   <div class="wrap">
     <h2 class="sec-title">Scoreboard</h2>
-    <p class="sec-lead">Average fraction of the known saddles found within 50,000 force calls per structure. Choose a method to see its settings and what it found.</p>
+    <p class="sec-lead">Average fraction of the known saddles found within 50,000 force calls per structure. Click a method to see what it found in each structure below.</p>
     <table class="board">
-      <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
+      <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Rate coverage</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
       <tbody id="home-board"></tbody>
     </table>
     <p class="note" id="home-note"></p>
@@ -118,6 +118,8 @@ ase.io.write("case0001.xyz", saddles)</pre>
         <dd>A reference saddle is found when one of your frames lies within 0.20&nbsp;&Aring; of it: after removing rigid drift, no atom is further than 0.20&nbsp;&Aring; from its position in the reference. A frame that matches none this way still finds the closest reference saddle if it lies within 0.50&nbsp;&Aring; and its barrier agrees within 5&nbsp;meV. That test needs the UMA energy in your file (<code>energy=</code>, which ASE writes when the energy has been calculated).</dd>
         <dt>Score</dt>
         <dd>The fraction of reference saddles you found, averaged over the 20 structures. Frames that match no reference saddle do not lower your score.</dd>
+        <dt>Rate coverage</dt>
+        <dd>The same average, but each saddle counts by how fast its reaction is: exp(&minus;barrier&nbsp;/&nbsp;<i>k</i><sub>B</sub><i>T</i>) at 423&nbsp;K, with the same prefactor for all. Missing the lowest barrier costs a lot, missing a high one almost nothing. It does not change the ranking.</dd>
       </dl>
     </div>
   </div>
@@ -139,7 +141,7 @@ ase.io.write("case0001.xyz", saddles)</pre>
 
     <h2 class="sec-title small">Scoreboard</h2>
     <table class="board">
-      <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
+      <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Rate coverage</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
       <tbody id="board-body"></tbody>
     </table>
     <p class="note" id="board-note"></p>
@@ -161,9 +163,9 @@ ase.io.write("case0001.xyz", saddles)</pre>
   </div>
 </footer>
 
-<script src="data/structures.js"></script>
-<script src="data/baselines.js"></script>
-<script src="config.js"></script>
-<script src="app.js"></script>
+<script src="data/structures.js?v=dev"></script>
+<script src="data/baselines.js?v=dev"></script>
+<script src="config.js?v=dev"></script>
+<script src="app.js?v=dev"></script>
 </body>
 </html>

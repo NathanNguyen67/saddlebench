@@ -29,6 +29,7 @@ from scipy.spatial.distance import cdist
 
 CUTOFF = 0.20
 TWIN_CUTOFF, TWIN_EV = 0.50, 0.005
+KT = 8.617333262e-5 * 423                 # eV; rate coverage = share of the summed exp(-barrier / kT) that was found, same temperature as saddlebench.uma_metrics
 MAX_FILE_MB = float(os.environ.get("SB_MAX_FILE_MB", 50))         # one uploaded file
 MAX_TOTAL_MB = float(os.environ.get("SB_MAX_TOTAL_MB", 200))      # one request
 MAX_FILES = int(os.environ.get("SB_MAX_FILES", 60))
@@ -64,6 +65,8 @@ def load_key():
         key[case] = dict(e0=k.get("e0"), barrier=[r["b"] for r in k["refs"]], group=[r.get("g", i) for i, r in enumerate(k["refs"])], total=len({r.get("g", i) for i, r in enumerate(k["refs"])}), numbers=np.asarray(k["numbers"]), cell=cell, pbc=pbc, geo=geo, refs=[prepare_geometry(r) for r in refs])
         if refs:
             k = key[case]; k["group"] = np.array(k["group"]); k["barrier"] = np.array(k["barrier"], float)
+            low = {int(g): k["barrier"][k["group"] == g].min() for g in set(k["group"].tolist())}      # each group counts once, at its lowest barrier
+            k["weight"] = {g: float(np.exp((min(low.values()) - b) / KT)) for g, b in low.items()}
             fp = fingerprint(k, np.array([r["positions_angstrom"] for r in refs]))
             k["order"] = np.argsort(-fp.std(axis=0).sum(1))        # atoms that differ most between saddles first: they rule out most pairs
             k["fp"] = fp[:, k["order"]]; k["pos"] = np.array([r.positions for r in k["refs"]])
@@ -175,14 +178,22 @@ def score_case(case, frames, deadline=float("inf"), few=8):
     return found
 
 
+def rate_coverage(case, found):
+    w = KEY[case].get("weight") or {}
+    return round(sum(w[g] for g in found) / sum(w.values()), 4) if w else 0.0
+
+
 _scoring = threading.Lock()
 
 
 def score_all(by_case):
     with _scoring:                                                 # one submission at a time; others wait their turn
         end = time.time() + MAX_SECONDS
-        return {c: dict(frames=len(by_case.get(c, [])), found=len(score_case(c, by_case[c], end)) if c in by_case else 0, total=k["total"])
-                for c, k in KEY.items()}
+        out = {}
+        for c, k in KEY.items():
+            found = score_case(c, by_case[c], end) if c in by_case else set()
+            out[c] = dict(frames=len(by_case.get(c, [])), found=len(found), total=k["total"], rate=rate_coverage(c, found))
+        return out
 
 
 @app.get("/awake")          # for the page: ad blockers block onrender.com/health

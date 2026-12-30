@@ -318,7 +318,7 @@ async function scoreRemote(ok) {
     throw new Error("The scoring server returned an error (" + res.status + (why ? ": " + why : "") + ").");
   }
   const data = await res.json();
-  return S.map((s) => ({ s, frames: data[s.case]?.frames || 0, found: data[s.case]?.found || 0, total: data[s.case]?.total ?? s.references }));
+  return S.map((s) => ({ s, frames: data[s.case]?.frames || 0, found: data[s.case]?.found || 0, rate: data[s.case]?.rate ?? (data[s.case]?.frames ? null : 0), total: data[s.case]?.total ?? s.references }));
 }
 function toXYZ(e) {
   return e.frames.map((f) => {
@@ -337,18 +337,18 @@ function showView(v, push) {
   window.scrollTo(0, 0);
 }
 window.addEventListener("popstate", () => showView(location.hash === "#results" && lastRows.length ? "results" : "home", false));
-// The scoreboard and the per-structure bars, on the front page and on the results page. Choosing a method opens its settings and shows its bars.
-let yours = null, chosen = (BASE[0] || {}).id, open = false;
+// The scoreboard and the per-structure bars, on the front page and on the results page. Clicking a method shows its bars; its Settings button opens what ran.
+let yours = null, chosen = (BASE[0] || {}).id, open = null;
 const methods = () => (yours ? [yours] : []).concat(BASE).sort((x, y) => y.score - x.score);
 const dl = (rows) => `<dl>${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
 function renderBoards() {
   const rows = methods().map((b, i) => {
-    const sel = b.id === chosen, shown = sel && open && b.settings;
-    const name = b.settings ? `<button class="pick-btn" aria-expanded="${!!shown}">${esc(b.method)}</button>` : `<button class="pick-btn plain">${esc(b.method)}</button>`;
+    const sel = b.id === chosen, shown = b.settings && b.id === open;
+    const name = `<button class="pick-btn" aria-pressed="${sel}">${esc(b.method)}</button>`;
     return `<tr class="pick ${b.you ? "you" : ""} ${sel ? "sel" : ""}" data-id="${b.id}"><td class="rank">${i + 1}</td>
-      <td>${name}${b.you ? '<span class="chip">You</span>' : `<span class="kind">${esc(b.kind)}</span>`}</td>
-      <td class="r">${pct(b.score)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? S.length} / ${S.length}</td></tr>` +
-      (shown ? `<tr class="set"><td colspan="5"><div class="set-grid"><div><h4>${esc(b.method)}</h4>${dl(b.settings)}</div><div><h4>Same for every baseline</h4>${dl(window.SB_COMMON || [])}</div></div>
+      <td>${name}${b.you ? '<span class="chip">You</span>' : `<span class="kind">${esc(b.kind)}</span>`}${b.settings ? `<button class="set-btn" aria-expanded="${!!shown}">Settings</button>` : ""}</td>
+      <td class="r">${pct(b.score)}</td><td class="r">${b.rate == null ? "&ndash;" : pct(b.rate)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? S.length} / ${S.length}</td></tr>` +
+      (shown ? `<tr class="set"><td colspan="6"><div class="set-grid"><div><h4>${esc(b.method)}</h4>${dl(b.settings)}</div><div><h4>Same for every baseline</h4>${dl(window.SB_COMMON || [])}</div></div>
         <p class="set-more">Code and full configuration files: coming later.</p></td></tr>` : "");
   }).join("");
   const b = methods().find((x) => x.id === chosen); const compare = yours && !b.you;
@@ -362,13 +362,14 @@ function renderBoards() {
   for (const t of ["res-body", "home-struct"]) $(t).innerHTML = bars;
   for (const t of ["res-struct-title", "home-struct-title"]) $(t).textContent = "By structure: " + (b.you ? "your submission" : b.method);
   for (const t of ["res-note", "home-struct-note"]) $(t).textContent = note;
-  for (const t of ["board-note", "home-note"]) $(t).textContent = "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
+  for (const t of ["board-note", "home-note"]) $(t).textContent = "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Rate coverage is the share of the total reaction rate at 423 K that the found saddles carry, averaged the same way. Score differences below about 5 points are within the noise.";
 }
 function choose(e) {
   const tr = e.target.closest("tr.pick"); if (!tr) return;
-  const id = tr.dataset.id; open = id === chosen ? !open : true; chosen = id;
-  const body = e.currentTarget.id, key = e.target.closest("button"); renderBoards();
-  if (key) document.querySelector(`#${body} tr[data-id="${id}"] button`).focus();
+  const id = tr.dataset.id, body = e.currentTarget.id, key = e.target.closest("button")?.classList[0];
+  if (key === "set-btn") open = open === id ? null : id; else { chosen = id; if (open) open = null; }
+  renderBoards();
+  if (key) document.querySelector(`#${body} tr[data-id="${id}"] .${key}`).focus({ preventScroll: true });
 }
 function showResults(rows) {
   lastRows = rows;
@@ -381,8 +382,8 @@ function showResults(rows) {
   const bad = entries.filter((e) => e.error);
   $("issues").hidden = !bad.length;
   $("issues").innerHTML = bad.length ? `<b>${bad.length} file${bad.length === 1 ? " was" : "s were"} not scored</b><ul>${bad.map((e) => `<li><code>${esc(e.name.split("/").pop())}</code> ${esc(e.error)}</li>`).join("")}</ul>` : "";
-  yours = { id: "you", method: "Your submission", you: true, score: mean, found, n: sent, by: Object.fromEntries(rows.map((r) => [r.s.case, r.found])), frames: Object.fromEntries(rows.map((r) => [r.s.case, r.frames])) };
-  chosen = "you"; open = false; renderBoards();
+  yours = { id: "you", method: "Your submission", you: true, score: mean, rate: rows.every((r) => r.rate != null) ? rows.reduce((a, r) => a + r.rate, 0) / rows.length : null, found, n: sent, by: Object.fromEntries(rows.map((r) => [r.s.case, r.found])), frames: Object.fromEntries(rows.map((r) => [r.s.case, r.frames])) };
+  chosen = "you"; open = null; renderBoards();
   showView("results", true);
 }
 function csv() {
