@@ -25,7 +25,7 @@ answer key, so the reference saddles are never sent to the browser.
 | `SB_MAX_TOTAL_MB` | 200 | Largest request |
 | `SB_MAX_FILES` | 60 | Files per request |
 | `SB_MAX_FRAMES_PER_STRUCTURE` | 5000 | Frames per structure |
-| `SB_MAX_SECONDS` | 120 | Matching time per request |
+| `SB_MAX_SECONDS` | 120 (300 in the Dockerfile) | Matching time per request |
 | `SB_REQUESTS_PER_MINUTE` | 6 | Requests per client address |
 | `SB_ALLOWED_ORIGINS` | `*` | CORS origins; set this to the GitHub Pages address |
 
@@ -33,7 +33,7 @@ For scale, an honest 50,000-force-call run produces a few hundred converged sadd
 
 ## Measured (Dec 30 2026, laptop, one process)
 
-- A full 50,000-call submission (20 files, 19 MB): scored through the website in a few seconds, peak memory 187 MB.
+- A full 50,000-call submission (20 files, 19 MB): about 13 s on Render's free plan, peak memory 187 MB.
 
 ## Where the key comes from
 

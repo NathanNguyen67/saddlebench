@@ -1,5 +1,5 @@
 // Scoreboard rows besides your own submission. score = mean fraction found over the 20 structures (0-1);
-// found = saddles found in total; null = not run yet. From tools/draftkey/rescored_twins.json, Dec 30 2026.
+// found = saddles found in total; null = not run yet. 50,000 force calls per structure, scored by server/app.py, Dec 30 2026.
 window.SB_BASELINES = [
   { method: "Sella, residual 0.5", kind: "baseline", score: 0.5619, found: 264 },
   { method: "Localized TS-BFGS dimer", kind: "baseline", score: 0.5428, found: 308 },
