@@ -26,7 +26,7 @@ function renderGrid() {
         <h3>${s.title}</h3>
         <p class="what">${s.what}</p>
         <div class="meta"><span>${s.atoms} atoms</span><span>${s.kind === "surface" ? s.fixed + " fixed" : "bulk"}</span><span class="task">${s.task}</span></div>
-        <div class="foot-line"><span><code>${s.case}.xyz</code> &middot; ${fmt(s.references)} saddles to find</span>${s.link ? `<a href="${s.link}" target="_blank" rel="noopener">${s.cite}</a>` : ""}</div>
+        <div class="foot-line"><span><code>${s.case}.xyz</code> &middot; ${fmt(s.references)} saddle${s.references === 1 ? "" : "s"} to find</span>${s.link ? `<a href="${s.link}" target="_blank" rel="noopener">${s.cite}</a>` : ""}</div>
       </div>
     </article>`).join("");
 }
@@ -249,7 +249,7 @@ async function score() {
   const frames = {}; // case -> frames
   for (const e of ok) (frames[e.s.case] ||= []).push(...e.frames);
   try {
-    if (CONFIG.scoreUrl) showResults(await scoreRemote(ok));
+    if (CONFIG.scoreUrl) { const rows = await scoreRemote(ok); if (rows) showResults(rows); }
     else if (KEY) showResults(await scoreLocal(frames));
     else throw new Error("The scoring server is not connected yet.");
   } catch (err) { alert(err.message); }
@@ -276,21 +276,40 @@ async function scoreLocal(frames) { // preview only: 0.20 A test, without the se
   return rows;
 }
 let waking = null;
-function wake() { // resolves true once the server answers; one attempt at a time, for up to two minutes
-  if (!CONFIG.scoreUrl) return Promise.resolve(false);
+const quiet = (p) => p.then((r) => r, (e) => e);
+function wake() { // resolves to "ok", "blocked" (this browser cannot reach the server at all) or "slow"; one attempt at a time
+  if (!CONFIG.scoreUrl) return Promise.resolve("slow");
   return (waking ||= (async () => {
+    let refused = 0;
     for (const end = Date.now() + 120000; Date.now() < end;) {
-      try { if ((await fetch(CONFIG.scoreUrl + "/health", { signal: AbortSignal.timeout(70000) })).ok) return true; } catch (e) { /* still starting */ }
-      await new Promise((r) => setTimeout(r, 3000));
+      const r = await quiet(fetch(CONFIG.scoreUrl + "/health", { cache: "no-store", signal: AbortSignal.timeout(15000) }));
+      if (r.ok) return "ok";
+      // a plain request that ignores the answer: it only fails when the browser or network stops it, not when the server is still starting
+      const probe = await quiet(fetch(CONFIG.scoreUrl + "/health", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(15000) }));
+      refused = probe instanceof TypeError ? refused + 1 : 0;
+      if (refused >= 3) return "blocked";
+      await new Promise((r) => setTimeout(r, 2000));
     }
-    return false;
+    return "slow";
   })().finally(() => { waking = null; }));
 }
 async function scoreRemote(ok) {
   const form = new FormData();
   for (const e of ok) form.append("files", new Blob([toXYZ(e)]), e.s.case + "__" + e.name.split("/").pop());
-  $("go").textContent = "Starting the scoring server…"; // it sleeps when nobody uses it and takes about a minute to wake
-  if (!(await wake())) throw new Error("The scoring server did not answer. Please try again in a minute.");
+  const t0 = Date.now(), note = $("go-note"); note.hidden = true;
+  const show = () => {
+    const t = Math.round((Date.now() - t0) / 1000);
+    $("go").textContent = t < 3 ? "Connecting…" : `Starting the scoring server… ${t} s`;
+    if (t >= 5) { note.hidden = false; note.textContent = "The server sleeps when nobody uses it. Starting it takes about a minute."; }
+  };
+  show(); const timer = setInterval(show, 1000); const state = await wake(); clearInterval(timer); note.hidden = true;
+  if (state !== "ok") {
+    const host = new URL(CONFIG.scoreUrl).host;
+    note.innerHTML = (state === "blocked"
+      ? `Your browser cannot reach the scoring server. An ad blocker, privacy extension, VPN or network filter is probably blocking <code>${esc(host)}</code>. Allow it, or use another browser.`
+      : "The scoring server did not answer. Please try again in a minute.") + ` <a href="${CONFIG.scoreUrl}/health" target="_blank" rel="noopener">Test the connection</a>`;
+    note.hidden = false; return null;
+  }
   $("go").textContent = "Scoring…";
   const res = await fetch(CONFIG.scoreUrl + "/score", { method: "POST", body: form });
   if (!res.ok) {

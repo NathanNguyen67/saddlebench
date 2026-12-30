@@ -71,6 +71,7 @@ nav a:hover { color: var(--ink); text-decoration: none; }
 .picked li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .picked li span:last-child { color: var(--muted); white-space: nowrap; }
 .picked .bad { color: var(--warn); }
+.go-note { margin: 10px 0 0; font-size: 13.5px; color: var(--muted); }
 
 /* results view */
 .results { padding: 28px 0 64px; min-height: 70vh; }
