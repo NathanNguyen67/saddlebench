@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn>=0.29
+python-multipart>=0.0.9
+huggingface_hub>=0.23
+ase>=3.23
+numpy>=1.26,<2.3

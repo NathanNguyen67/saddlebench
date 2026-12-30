@@ -1,0 +1,383 @@
+"use strict";
+// SaddleBench page: structure cards, file upload, validation and scoring.
+// Scoring mirrors saddlebench.matching.geometry.core_drift_maxdev: minimum-image displacement, subtract the mean of the
+// atoms that moved no more than the median, minimum image again, largest atom displacement; found when <= 0.20 A.
+
+const SYMBOLS = ("X H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr " +
+  "Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl " +
+  "Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr").split(" ");
+const Z = Object.fromEntries(SYMBOLS.map((s, i) => [s.toLowerCase(), i]));
+const CUTOFF = 0.20;
+const S = window.SB_STRUCTURES || [];
+const KEY = window.SB_PREVIEW_KEY || null;
+const CONFIG = window.SB_CONFIG || {};
+const byCase = Object.fromEntries(S.map((s) => [s.case, s]));
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => n.toLocaleString("en-US");
+const plain = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
+
+/* ---------- structure cards ---------- */
+function renderGrid() {
+  $("n-ref").textContent = fmt(S.reduce((a, s) => a + s.references, 0));
+  $("grid").innerHTML = S.map((s) => `
+    <article class="card">
+      <div class="pic">${s.svg}</div>
+      <div class="body">
+        <h3>${s.title}</h3>
+        <p class="what">${s.what}</p>
+        <div class="meta"><span>${s.atoms} atoms</span><span>${s.kind === "surface" ? s.fixed + " fixed" : "bulk"}</span><span class="task">${s.task}</span></div>
+        <div class="foot-line"><span><code>${s.case}.xyz</code> &middot; ${fmt(s.references)} saddles to find</span>${s.link ? `<a href="${s.link}" target="_blank" rel="noopener">${s.cite}</a>` : ""}</div>
+      </div>
+    </article>`).join("");
+}
+
+/* ---------- reading files ---------- */
+function parseXYZ(text) {
+  const lines = text.split(/\r?\n/); const frames = []; let i = 0;
+  while (i < lines.length) {
+    if (!lines[i].trim()) { i++; continue; }
+    const n = Number(lines[i].trim().split(/\s+/)[0]);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`line ${i + 1} should be an atom count`);
+    if (i + 1 + n >= lines.length + 1) throw new Error(`frame ${frames.length + 1} is cut short`);
+    const comment = lines[i + 1] || "";
+    let sp = 0, pc = 1; // column of species and first position column
+    const pm = comment.match(/Properties=(\S+)/i);
+    if (pm) {
+      const f = pm[1].split(":"); let col = 0;
+      for (let k = 0; k + 2 < f.length; k += 3) {
+        const name = f[k].toLowerCase(), cnt = Number(f[k + 2]);
+        if (name === "species") sp = col;
+        if (name === "pos") pc = col;
+        col += cnt;
+      }
+    }
+    let lattice = null;
+    const lm = comment.match(/Lattice="([^"]+)"/i);
+    if (lm) { lattice = lm[1].trim().split(/\s+/).map(Number); if (lattice.length !== 9) lattice = null; }
+    const em = comment.match(/(?:^|\s)energy=([-+0-9.eE]+)/i); const energy = em && Number.isFinite(Number(em[1])) ? Number(em[1]) : null;
+    const species = new Array(n); const pos = new Float64Array(3 * n);
+    for (let a = 0; a < n; a++) {
+      const t = (lines[i + 2 + a] || "").trim().split(/\s+/);
+      species[a] = Z[(t[sp] || "").toLowerCase()] ?? -1;
+      for (let d = 0; d < 3; d++) pos[3 * a + d] = Number(t[pc + d]);
+      if (!Number.isFinite(pos[3 * a]) || !Number.isFinite(pos[3 * a + 1]) || !Number.isFinite(pos[3 * a + 2]))
+        throw new Error(`frame ${frames.length + 1}, atom ${a + 1}: positions are not numbers`);
+    }
+    frames.push({ species, pos, lattice, energy }); i += 2 + n;
+  }
+  if (!frames.length) throw new Error("no frames found");
+  return frames;
+}
+
+async function unzip(buf) {
+  const v = new DataView(buf); const out = [];
+  let e = buf.byteLength - 22;
+  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("not a readable .zip");
+  const count = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true);
+  for (let k = 0; k < count; k++) {
+    const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true);
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true);
+    const off = v.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(new Uint8Array(buf, p + 46, nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith("/") || name.includes("__MACOSX")) continue;
+    const start = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true);
+    const raw = new Uint8Array(buf, start, csize);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    else continue;
+    out.push({ name, text: () => new TextDecoder().decode(data) });
+  }
+  return out;
+}
+
+async function filesFromDrop(dt) {
+  const items = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (!items.length) return [...dt.files];
+  const out = [];
+  async function walk(entry) {
+    if (entry.isFile) { out.push(await new Promise((res, rej) => entry.file(res, rej))); return; }
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      if (!batch.length) break;
+      for (const b of batch) await walk(b);
+    }
+  }
+  for (const it of items) await walk(it);
+  return out;
+}
+
+/* ---------- matching files to structures ---------- */
+function sameElements(frame, s) {
+  if (frame.species.length !== s.numbers.length) return false;
+  for (let i = 0; i < s.numbers.length; i++) if (frame.species[i] !== s.numbers[i]) return false;
+  return true;
+}
+function describeMismatch(frame, s) {
+  if (frame.species.length !== s.numbers.length)
+    return `has ${frame.species.length} atoms per frame, but ${s.case} has ${s.numbers.length}`;
+  for (let i = 0; i < s.numbers.length; i++)
+    if (frame.species[i] !== s.numbers[i])
+      return `atom ${i + 1} is ${SYMBOLS[frame.species[i]] || "?"}, but in ${s.case} it is ${SYMBOLS[s.numbers[i]]}: keep the atom order of the minimum`;
+  return "does not match";
+}
+function identify(name, frames) {
+  const base = name.split("/").pop();
+  const m = base.match(/case\d{4}/i);
+  const f0 = frames[0];
+  let s = m ? byCase[m[0].toLowerCase()] : null;
+  if (s) {
+    for (let k = 0; k < frames.length; k++)
+      if (!sameElements(frames[k], s)) return { error: `frame ${k + 1} ${describeMismatch(frames[k], s)}` };
+  } else {
+    s = S.find((x) => sameElements(f0, x));
+    if (!s) return { error: m ? `${m[0]} is not one of the 20 structures` : "its atoms do not match any of the 20 minima (same atoms, same order)" };
+    for (let k = 1; k < frames.length; k++)
+      if (!sameElements(frames[k], s)) return { error: `frame ${k + 1} ${describeMismatch(frames[k], s)}` };
+  }
+  const cell = s.cell.flat();
+  for (let k = 0; k < frames.length; k++) {
+    const L = frames[k].lattice;
+    if (L && L.some((x, j) => Math.abs(x - cell[j]) > 0.05)) return { error: `frame ${k + 1} has a different cell from ${s.case}; keep the minimum's cell` };
+  }
+  return { s };
+}
+
+/* ---------- geometry (as core_drift_maxdev) ---------- */
+function prepCell(cell, pbc) {
+  const [a, b, c] = cell;
+  const det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+  const cross = (u, w) => [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+  const inv = [cross(b, c), cross(c, a), cross(a, b)].map((r) => r.map((x) => x / det)); // rows: reciprocal vectors
+  const h = inv.map((r) => 1 / Math.hypot(...r)); // plane spacings
+  const per = [0, 1, 2].filter((k) => pbc[k]);
+  const hmin = Math.min(...per.map((k) => h[k]));
+  const shifts = [];
+  const rng = (k) => (pbc[k] ? [-1, 0, 1] : [0]);
+  for (const i of rng(0)) for (const j of rng(1)) for (const k of rng(2)) if (i || j || k)
+    shifts.push([i * a[0] + j * b[0] + k * c[0], i * a[1] + j * b[1] + k * c[1], i * a[2] + j * b[2] + k * c[2]]);
+  return { cell, inv, pbc, hmin, shifts };
+}
+function mic(C, x, y, z, out) {
+  // nearest periodic image of (x, y, z): round fractional coordinates, then check neighbours unless certainly nearest
+  const { cell, inv, pbc } = C;
+  let rx = x, ry = y, rz = z;
+  for (let k = 0; k < 3; k++) {
+    if (!pbc[k]) continue;
+    const f = Math.round(x * inv[k][0] + y * inv[k][1] + z * inv[k][2]);
+    if (f) { rx -= f * cell[k][0]; ry -= f * cell[k][1]; rz -= f * cell[k][2]; }
+  }
+  let best = rx * rx + ry * ry + rz * rz;
+  if (Math.sqrt(best) >= 0.5 * C.hmin) {
+    let bx = rx, by = ry, bz = rz;
+    for (const s of C.shifts) {
+      const qx = rx - s[0], qy = ry - s[1], qz = rz - s[2]; const d = qx * qx + qy * qy + qz * qz;
+      if (d < best) { best = d; bx = qx; by = qy; bz = qz; }
+    }
+    rx = bx; ry = by; rz = bz;
+  }
+  out[0] = rx; out[1] = ry; out[2] = rz;
+}
+function maxdev(C, A, B, n, buf, mags, sorted) {
+  const o = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    mic(C, B[3 * i] - A[3 * i], B[3 * i + 1] - A[3 * i + 1], B[3 * i + 2] - A[3 * i + 2], o);
+    buf[3 * i] = o[0]; buf[3 * i + 1] = o[1]; buf[3 * i + 2] = o[2];
+    mags[i] = Math.hypot(o[0], o[1], o[2]); sorted[i] = mags[i];
+  }
+  sorted.sort();
+  const med = n % 2 ? sorted[(n - 1) / 2] : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]);
+  let mx = 0, my = 0, mz = 0, m = 0;
+  for (let i = 0; i < n; i++) if (mags[i] <= med) { mx += buf[3 * i]; my += buf[3 * i + 1]; mz += buf[3 * i + 2]; m++; }
+  mx /= m; my /= m; mz /= m;
+  let worst = 0;
+  for (let i = 0; i < n; i++) {
+    mic(C, buf[3 * i] - mx, buf[3 * i + 1] - my, buf[3 * i + 2] - mz, o);
+    const d = Math.hypot(o[0], o[1], o[2]); if (d > worst) worst = d;
+  }
+  return worst;
+}
+function decodeRefs(k) {
+  if (k._refs) return k._refs;
+  k._refs = k.refs.map((r) => {
+    const bin = atob(r.p); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return Float64Array.from(new Float32Array(bytes.buffer));
+  });
+  return k._refs;
+}
+
+/* ---------- state and UI ---------- */
+let entries = []; // {name, frames, s, error}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+async function addFiles(list) {
+  for (const f of list) {
+    const name = f.webkitRelativePath || f.name;
+    try {
+      if (/\.zip$/i.test(name)) {
+        for (const z of await unzip(await f.arrayBuffer())) addText(z.name, z.text());
+      } else addText(name, await f.text());
+    } catch (err) { entries.push({ name, error: err.message }); }
+  }
+  showPicked();
+}
+function addText(name, text) {
+  if (!/\.(ext)?xyz$/i.test(name)) { entries.push({ name, error: "not an .xyz file, skipped" }); return; }
+  try {
+    const frames = parseXYZ(text); const r = identify(name, frames);
+    entries.push({ name, frames, s: r.s, error: r.error });
+  } catch (err) { entries.push({ name, error: "could not be read: " + err.message }); }
+}
+function showPicked() {
+  const ul = $("picked");
+  ul.innerHTML = entries.map((e) => e.error
+    ? `<li class="bad"><span>${esc(e.name.split("/").pop())}</span><span>problem</span></li>`
+    : `<li><span>${esc(e.name.split("/").pop())}</span><span>${plain(e.s.title)} &middot; ${e.frames.length} frame${e.frames.length === 1 ? "" : "s"}</span></li>`).join("");
+  const ok = entries.filter((e) => !e.error).length;
+  $("go").disabled = !ok;
+  $("go").textContent = ok ? `Score ${ok} file${ok === 1 ? "" : "s"}` : "Score";
+}
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function score() {
+  const go = $("go"); go.disabled = true;
+  const ok = entries.filter((e) => !e.error);
+  const frames = {}; // case -> frames
+  for (const e of ok) (frames[e.s.case] ||= []).push(...e.frames);
+  try {
+    if (CONFIG.scoreUrl) showResults(await scoreRemote(ok));
+    else if (KEY) showResults(await scoreLocal(frames));
+    else throw new Error("The scoring server is not connected yet.");
+  } catch (err) { alert(err.message); }
+  go.disabled = false; go.textContent = `Score ${ok.length} file${ok.length === 1 ? "" : "s"}`;
+}
+async function scoreLocal(frames) { // preview only: 0.20 A test, without the server's twin rule
+  const groupOf = (k, j) => k.refs[j].g ?? j; // symmetric copies and twins of one saddle count once
+  const total = Object.entries(frames).reduce((a, [c, f]) => a + f.length * KEY[c].refs.length, 0);
+  let done = 0; const go = $("go"); const rows = [];
+  for (const s of S) {
+    const k = KEY[s.case]; const fr = frames[s.case] || []; const n = s.numbers.length;
+    const found = new Set();
+    if (fr.length) {
+      const C = prepCell(k.cell, k.pbc); const refs = decodeRefs(k);
+      const buf = new Float64Array(3 * n), mags = new Float64Array(n), sorted = new Float64Array(n);
+      for (const f of fr) {
+        for (let j = 0; j < refs.length; j++) if (!found.has(groupOf(k, j)) && maxdev(C, refs[j], f.pos, n, buf, mags, sorted) <= CUTOFF) found.add(groupOf(k, j));
+        done += refs.length;
+        go.textContent = `Scoring… ${Math.floor((100 * done) / total)}%`; await tick();
+      }
+    }
+    rows.push({ s, frames: fr.length, found: found.size, total: new Set(k.refs.map((_, j) => groupOf(k, j))).size });
+  }
+  return rows;
+}
+let waking = null;
+function wake() { // resolves true once the server answers; one attempt at a time, for up to two minutes
+  if (!CONFIG.scoreUrl) return Promise.resolve(false);
+  return (waking ||= (async () => {
+    for (const end = Date.now() + 120000; Date.now() < end;) {
+      try { if ((await fetch(CONFIG.scoreUrl + "/health", { signal: AbortSignal.timeout(70000) })).ok) return true; } catch (e) { /* still starting */ }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    return false;
+  })().finally(() => { waking = null; }));
+}
+async function scoreRemote(ok) {
+  const form = new FormData();
+  for (const e of ok) form.append("files", new Blob([toXYZ(e)]), e.s.case + "__" + e.name.split("/").pop());
+  $("go").textContent = "Starting the scoring server…"; // it sleeps when nobody uses it and takes about a minute to wake
+  if (!(await wake())) throw new Error("The scoring server did not answer. Please try again in a minute.");
+  $("go").textContent = "Scoring…";
+  const res = await fetch(CONFIG.scoreUrl + "/score", { method: "POST", body: form });
+  if (!res.ok) {
+    let why = ""; try { why = (await res.json()).detail; } catch (e) { /* no message */ }
+    throw new Error("The scoring server returned an error (" + res.status + (why ? ": " + why : "") + ").");
+  }
+  const data = await res.json();
+  return S.map((s) => ({ s, frames: data[s.case]?.frames || 0, found: data[s.case]?.found || 0, total: data[s.case]?.total ?? s.references }));
+}
+function toXYZ(e) {
+  return e.frames.map((f) => {
+    const n = f.species.length; const L = e.s.cell.flat().join(" ");
+    const body = []; for (let i = 0; i < n; i++) body.push(`${SYMBOLS[f.species[i]]} ${f.pos[3 * i]} ${f.pos[3 * i + 1]} ${f.pos[3 * i + 2]}`);
+    return `${n}\nLattice="${L}" Properties=species:S:1:pos:R:3${f.energy == null ? "" : " energy=" + f.energy}\n${body.join("\n")}`;
+  }).join("\n") + "\n";
+}
+
+let lastRows = [];
+const BASE = window.SB_BASELINES || [];
+const pct = (x) => (100 * x).toFixed(1) + "%";
+function showView(v, push) {
+  $("home").hidden = v !== "home"; $("results").hidden = v !== "results";
+  if (push) history.pushState({ v }, "", v === "results" ? "#results" : location.pathname);
+  window.scrollTo(0, 0);
+}
+window.addEventListener("popstate", () => showView(location.hash === "#results" && lastRows.length ? "results" : "home", false));
+function explorerLink(s) {
+  const ex = CONFIG.explorer; const f = ex && ex.files && ex.files[s.case];
+  return f ? `<a href="${ex.base}${f}" target="_blank" rel="noopener">Explore</a>` : "";
+}
+function showResults(rows) {
+  lastRows = rows;
+  const scored = rows.filter((r) => r.total > 0);
+  const mean = scored.reduce((a, r) => a + r.found / r.total, 0) / scored.length;
+  const found = rows.reduce((a, r) => a + r.found, 0), total = rows.reduce((a, r) => a + r.total, 0);
+  const sent = rows.filter((r) => r.frames).length;
+  $("res-big").textContent = pct(mean);
+  $("res-sub").textContent = `${fmt(found)} of ${fmt(total)} saddles found · ${sent} of ${rows.length} structures submitted`;
+  const bad = entries.filter((e) => e.error);
+  $("issues").hidden = !bad.length;
+  $("issues").innerHTML = bad.length ? `<b>${bad.length} file${bad.length === 1 ? " was" : "s were"} not scored</b><ul>${bad.map((e) => `<li><code>${esc(e.name.split("/").pop())}</code> ${esc(e.error)}</li>`).join("")}</ul>` : "";
+  // scoreboard: your submission among the baselines, best first; methods not run yet at the bottom
+  const board = [{ method: "Your submission", you: true, score: mean, found, n: sent }]
+    .concat(BASE.map((b) => ({ ...b, n: b.score == null ? null : rows.length })));
+  board.sort((x, y) => (y.score ?? -1) - (x.score ?? -1));
+  let rank = 0;
+  $("board-body").innerHTML = board.map((b) => {
+    const has = b.score != null; if (has) rank++;
+    return `<tr class="${b.you ? "you" : has ? "" : "pending"}"><td class="rank">${has ? rank : ""}</td>
+      <td>${esc(b.method)}${b.you ? '<span class="chip">You</span>' : b.kind ? `<span class="kind">${esc(b.kind)}</span>` : ""}</td>
+      <td class="r">${has ? pct(b.score) : "not run yet"}</td><td class="r">${has && b.found != null ? fmt(b.found) : "—"}</td>
+      <td class="r">${b.n != null ? b.n + " / " + rows.length : "—"}</td></tr>`;
+  }).join("");
+  $("board-note").textContent = BASE.some((b) => b.score == null) ? "Baseline methods will appear here once they have been run on the same 20 structures with the same budget." : "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Differences below about 5 points are within the noise.";
+  const anyEx = rows.some((r) => explorerLink(r.s));
+  $("ex-head").textContent = anyEx ? "" : "";
+  $("res-body").innerHTML = rows.map((r) => {
+    const f = r.total ? r.found / r.total : 0;
+    return `<tr class="${r.frames ? "" : "none"}"><td>${r.s.title}<span class="case">${r.s.case}</span></td>
+      <td class="r">${r.frames || "—"}</td><td class="r">${r.found} / ${r.total}</td>
+      <td><div class="bar"><div class="track"><div class="fill" style="width:${(100 * f).toFixed(1)}%"></div></div><span class="pct">${(100 * f).toFixed(0)}%</span></div></td>
+      <td class="r">${anyEx ? explorerLink(r.s) : ""}</td></tr>`;
+  }).join("");
+  $("res-note").textContent = (sent < rows.length ? "Structures you did not submit count as nothing found. " : "") +
+    (CONFIG.scoreUrl ? "" : "Preview: scored in your browser against a local copy of the reference saddles.");
+  showView("results", true);
+}
+function csv() {
+  const lines = ["file,structure,frames,found,reference_saddles,fraction_found"].concat(lastRows.map((r) =>
+    [r.s.case + ".xyz", '"' + plain(r.s.title) + '"', r.frames, r.found, r.total, r.total ? (r.found / r.total).toFixed(4) : ""].join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  a.download = "saddlebench_results.csv"; a.click();
+}
+
+/* ---------- wire up ---------- */
+renderGrid();
+wake(); // start the scoring server while the visitor reads
+const drop = $("drop");
+$("files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("files").click(); } });
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", async (e) => { e.preventDefault(); addFiles(await filesFromDrop(e.dataTransfer)); });
+$("go").addEventListener("click", score);
+$("csv").addEventListener("click", csv);
+$("back").addEventListener("click", () => { entries = []; showPicked(); showView("home", true); $("score").scrollIntoView({ block: "center" }); });
+if (location.hash === "#results") history.replaceState(null, "", location.pathname);
+document.querySelectorAll('nav a[href^="#"]').forEach((a) => a.addEventListener("click", (e) => {
+  if ($("home").hidden) { e.preventDefault(); showView("home", true); document.querySelector(a.getAttribute("href")).scrollIntoView(); }
+}));

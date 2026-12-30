@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SaddleBench</title>
+<meta name="description" content="A benchmark for saddle-point search methods: 20 starting minima, a fixed force-call budget, and a reference set of every low-barrier saddle.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#">SaddleBench</a>
+    <nav>
+      <a href="#structures">Structures</a>
+      <a href="#rules">Rules</a>
+      <a href="https://github.com/NathanNguyen67/saddlebench">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div id="home">
+<section class="hero">
+  <div class="wrap">
+    <h1>How many saddle points can your method find?</h1>
+    <p class="lead">Start from 20 energy minima of real materials and surfaces. Search for saddle points with a fixed budget.
+      SaddleBench tells you how many of the known low-barrier saddles you found.</p>
+    <ul class="facts">
+      <li><b>20</b> starting minima</li>
+      <li><b id="n-ref">959</b> saddles to find</li>
+      <li><b>50,000</b> force calls per structure</li>
+      <li>UMA <b>uma-s-1p2</b> potential</li>
+    </ul>
+  </div>
+</section>
+
+<section class="steps-sec">
+  <div class="wrap steps">
+    <article class="step">
+      <div class="num">1</div>
+      <h2>Download the minima</h2>
+      <p>20 structures as extended XYZ files, with the cell, periodic boundaries and fixed atoms.</p>
+      <p>The zip also has <code>structures.csv</code> with the UMA task for each structure.</p>
+      <a class="btn primary" href="downloads/saddlebench20_minima.zip" download>Download minima <span class="sub">.zip · 54 KB</span></a>
+    </article>
+    <article class="step">
+      <div class="num">2</div>
+      <h2>Run your saddle search</h2>
+      <p>From each minimum, with UMA <code>uma-s-1p2</code> and the task given for that structure, using at most 50,000 energy-and-force calls.</p>
+      <p>Save every saddle you find for a structure in one <code>.xyz</code> file with the same name as its minimum.</p>
+      <pre class="snippet"><span class="c"># ASE</span>
+ase.io.write("case0001.xyz", saddles)</pre>
+    </article>
+    <article class="step" id="score">
+      <div class="num">3</div>
+      <h2>Upload and score</h2>
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="files" multiple accept=".xyz,.extxyz,.zip">
+        <span class="drop-main">Drop your <code>.xyz</code> files here</span>
+        <span class="drop-sub">or a folder or a .zip &middot; <u>choose files</u></span>
+      </label>
+      <ul class="picked" id="picked"></ul>
+      <button class="btn primary wide" id="go" disabled>Score</button>
+    </article>
+  </div>
+</section>
+
+
+
+<section class="sec" id="structures">
+  <div class="wrap">
+    <h2 class="sec-title">The 20 structures</h2>
+    <p class="sec-lead">Batteries, solid electrolytes, oxides and metal surfaces with adsorbates. Most come from published studies of a reaction.</p>
+    <div class="grid" id="grid"></div>
+  </div>
+</section>
+
+<section class="sec alt" id="rules">
+  <div class="wrap rules">
+    <div>
+      <h2 class="sec-title">Rules</h2>
+      <dl>
+        <dt>Search</dt>
+        <dd>Start from the minimum we give you. Use UMA <code>uma-s-1p2</code> with the task listed for the structure (<code>omat</code>, <code>oc20</code> or <code>oc22</code>). Any method is fine: single-ended, double-ended, machine learning, or a mix.</dd>
+        <dt>Budget</dt>
+        <dd>At most 50,000 energy-and-force evaluations per structure, counting every call your method makes. A full Hessian counts as 6<i>N</i>&nbsp;+&nbsp;1 calls, where <i>N</i> is the number of atoms free to move (the cost of a central-difference Hessian), however you compute it.</dd>
+        <dt>Submission</dt>
+        <dd>One extended XYZ file per structure, one frame per saddle point your method converged. Keep the atom order and the cell of the minimum. Structures without a file count as nothing found.</dd>
+      </dl>
+    </div>
+    <div>
+      <h2 class="sec-title">How scoring works</h2>
+      <dl>
+        <dt>Reference saddles</dt>
+        <dd>Every known saddle that leads from the starting minimum to a different minimum, with a barrier below 1&nbsp;eV on <code>uma-s-1p2</code>. Saddles that are almost flat, have both barriers below 0.025&nbsp;eV, shift atoms onto their own periodic copies, or have a molecule that has left the surface are not included. Symmetric copies and near-identical twins count as one saddle, and finding any of them counts. They were collected by two independent search campaigns per structure, each run until 100 searches in a row found nothing new.</dd>
+        <dt>Found</dt>
+        <dd>A reference saddle is found when one of your frames lies within 0.20&nbsp;&Aring; of it: after removing rigid drift, no atom is further than 0.20&nbsp;&Aring; from its position in the reference. A frame that matches none this way still finds the closest reference saddle if it lies within 0.50&nbsp;&Aring; and its barrier agrees within 5&nbsp;meV. That test needs the UMA energy in your file (<code>energy=</code>, which ASE writes when the energy has been calculated).</dd>
+        <dt>Score</dt>
+        <dd>The fraction of reference saddles you found, averaged over the 20 structures. Frames that match no reference saddle do not lower your score.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+</div>
+
+<div id="results" class="results" hidden>
+  <div class="wrap">
+    <div class="res-top">
+      <button class="link-back" id="back">&larr; Score other files</button>
+      <button class="btn" id="csv">Download results (.csv)</button>
+    </div>
+    <div class="res-head">
+      <div class="res-label">Your score</div>
+      <div class="res-big" id="res-big">0%</div>
+      <div class="res-sub" id="res-sub"></div>
+    </div>
+    <div class="issues" id="issues" hidden></div>
+
+    <h2 class="sec-title small">Scoreboard</h2>
+    <table class="board">
+      <thead><tr><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
+      <tbody id="board-body"></tbody>
+    </table>
+    <p class="note" id="board-note"></p>
+
+    <h2 class="sec-title small">By structure</h2>
+    <table class="res-table">
+      <thead><tr><th>Structure</th><th class="r">Frames</th><th class="r">Found</th><th class="bar-col">Fraction found</th><th class="ex-col" id="ex-head"></th></tr></thead>
+      <tbody id="res-body"></tbody>
+    </table>
+    <p class="note" id="res-note"></p>
+  </div>
+</div>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row">
+    <span>SaddleBench</span>
+    <a href="https://github.com/NathanNguyen67/saddlebench">Code and command-line scorer</a>
+  </div>
+</footer>
+
+<script src="data/structures.js"></script>
+<script src="data/baselines.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
