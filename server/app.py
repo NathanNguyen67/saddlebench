@@ -185,7 +185,8 @@ def score_all(by_case):
                 for c, k in KEY.items()}
 
 
-@app.get("/health")
+@app.get("/awake")          # for the page: ad blockers block onrender.com/health
+@app.get("/health")         # for Render
 def health():
     return {"ok": True, "structures": len(KEY), "reference_saddles": sum(k["total"] for k in KEY.values()), "geometries": sum(len(k["refs"]) for k in KEY.values()), "key": KEY_ID,
             "limits": dict(seconds=MAX_SECONDS, file_mb=MAX_FILE_MB, total_mb=MAX_TOTAL_MB, files=MAX_FILES, frames_per_structure=MAX_FRAMES, requests_per_minute=RATE)}

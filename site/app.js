@@ -277,15 +277,16 @@ async function scoreLocal(frames) { // preview only: 0.20 A test, without the se
 }
 let waking = null;
 const quiet = (p) => p.then((r) => r, (e) => e);
+// not /health: EasyPrivacy, on by default in uBlock Origin, blocks onrender.com/health
 function wake() { // resolves to "ok", "blocked" (this browser cannot reach the server at all) or "slow"; one attempt at a time
   if (!CONFIG.scoreUrl) return Promise.resolve("slow");
   return (waking ||= (async () => {
     let refused = 0;
     for (const end = Date.now() + 120000; Date.now() < end;) {
-      const r = await quiet(fetch(CONFIG.scoreUrl + "/health", { cache: "no-store", signal: AbortSignal.timeout(15000) }));
+      const r = await quiet(fetch(CONFIG.scoreUrl + "/awake", { cache: "no-store", signal: AbortSignal.timeout(15000) }));
       if (r.ok) return "ok";
       // a plain request that ignores the answer: it only fails when the browser or network stops it, not when the server is still starting
-      const probe = await quiet(fetch(CONFIG.scoreUrl + "/health", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(15000) }));
+      const probe = await quiet(fetch(CONFIG.scoreUrl + "/awake", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(15000) }));
       refused = probe instanceof TypeError ? refused + 1 : 0;
       if (refused >= 3) return "blocked";
       await new Promise((r) => setTimeout(r, 2000));
@@ -307,7 +308,7 @@ async function scoreRemote(ok) {
     const host = new URL(CONFIG.scoreUrl).host;
     note.innerHTML = (state === "blocked"
       ? `Your browser cannot reach the scoring server. An ad blocker, privacy extension, VPN or network filter is probably blocking <code>${esc(host)}</code>. Allow it, or use another browser.`
-      : "The scoring server did not answer. Please try again in a minute.") + ` <a href="${CONFIG.scoreUrl}/health" target="_blank" rel="noopener">Test the connection</a>`;
+      : "The scoring server did not answer. Please try again in a minute.") + ` <a href="${CONFIG.scoreUrl}/awake" target="_blank" rel="noopener">Test the connection</a>`;
     note.hidden = false; return null;
   }
   $("go").textContent = "Scoring…";
