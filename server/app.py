@@ -17,10 +17,13 @@ GET  /health -> {"ok": true, ...}
 """
 import base64, io, json, os, re, threading, time
 import numpy as np
+from ase import Atoms
+from ase.data import atomic_numbers
 from ase.io import read
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from saddlebench.matching.geometry import BatchedAnchorFilter, core_drift_maxdev_prepared, prepare_geometry
+from saddlebench.matching.geometry import BatchedAnchorFilter, core_drift_maxdev_prepared, prepare_array_geometry, prepare_geometry
 
 CUTOFF = 0.20
 TWIN_CUTOFF, TWIN_EV = 0.50, 0.005
@@ -75,6 +78,25 @@ def case_of(name, frames):
     return None
 
 
+def read_frames(text):
+    """The site's own files (columns: element x y z) are read directly; anything else goes through ASE."""
+    lines = text.split("\n"); out = []; i = 0
+    try:
+        while i < len(lines):
+            if not lines[i].strip(): i += 1; continue
+            n = int(lines[i]); head = lines[i + 1]
+            if "Properties=species:S:1:pos:R:3 " not in head + " ": return read(io.StringIO(text), index=":", format="extxyz")
+            tok = " ".join(lines[i + 2:i + 2 + n]).split()
+            if n < 1 or len(tok) != 4 * n: raise ValueError(f"frame {len(out) + 1} is cut short")
+            cell = re.search(r'Lattice="([^"]+)"', head); energy = re.search(r"(?:^|\s)energy=(\S+)", head)
+            out.append(Atoms(numbers=[atomic_numbers[x] for x in tok[0::4]], positions=np.array([tok[1::4], tok[2::4], tok[3::4]], float).T,
+                             cell=np.array(cell.group(1).split(), float).reshape(3, 3) if cell else None, info={"energy": energy.group(1)} if energy else {}))
+            i += 2 + n
+        return out
+    except (ValueError, IndexError, KeyError):
+        return read(io.StringIO(text), index=":", format="extxyz")
+
+
 def check(case, frames):
     k = KEY[case]
     for i, a in enumerate(frames, 1):
@@ -99,13 +121,14 @@ def score_case(case, frames, deadline=float("inf")):
     k = KEY[case]; found = set()
     if not k["refs"]: return found
     for a in frames:
-        q = k["geo"](a.positions.tolist())
+        q = k["geo"](a.positions)
         e = energy_of(a) if k["e0"] is not None else None
-        cand = np.flatnonzero(k["filter"].possible(q, CUTOFF))
-        near = [] if e is None else [j for j in np.flatnonzero(k["filter"].possible(q, TWIN_CUTOFF)) if abs(e - k["e0"] - k["barrier"][j]) <= TWIN_EV]
-        if not len(cand) and not near: continue
+        low = k["filter"].lower_bounds(q, TWIN_CUTOFF)              # never above the true distance, so nothing can be missed
+        cand = np.flatnonzero(low <= CUTOFF)
+        near = [] if e is None else [j for j in np.flatnonzero(low <= TWIN_CUTOFF) if abs(e - k["e0"] - k["barrier"][j]) <= TWIN_EV]
+        if all(k["group"][j] in found for j in cand) and all(k["group"][j] in found for j in near): continue   # nothing new possible
         if time.time() > deadline: raise HTTPException(413, f"scoring took longer than {MAX_SECONDS:g} s; upload fewer frames")
-        pq = prepare_geometry(q)
+        pq = prepare_array_geometry({**q, "cell_angstrom": k["cell"]})
         matched = False
         for j in cand:
             if matched and k["group"][j] in found: continue
@@ -114,6 +137,16 @@ def score_case(case, frames, deadline=float("inf")):
         d, j = min((core_drift_maxdev_prepared(k["refs"][j], pq), int(j)) for j in near)
         if d <= TWIN_CUTOFF: found.add(k["group"][j])
     return found
+
+
+_scoring = threading.Lock()
+
+
+def score_all(by_case):
+    with _scoring:                                                 # one submission at a time; others wait their turn
+        end = time.time() + MAX_SECONDS
+        return {c: dict(frames=len(by_case.get(c, [])), found=len(score_case(c, by_case[c], end)) if c in by_case else 0, total=k["total"])
+                for c, k in KEY.items()}
 
 
 @app.get("/health")
@@ -134,7 +167,7 @@ async def score(request: Request, files: list[UploadFile] = File(...)):
         total += len(data)
         if total > MAX_TOTAL_MB * 2**20: raise HTTPException(413, f"upload larger than {MAX_TOTAL_MB:g} MB")
         try:
-            frames = read(io.StringIO(data.decode("utf-8", "replace")), index=":", format="extxyz")
+            frames = await run_in_threadpool(read_frames, data.decode("utf-8", "replace"))
         except Exception as e:
             problems[f.filename] = f"could not be read as extended XYZ ({type(e).__name__})"; continue
         if not frames: problems[f.filename] = "no frames"; continue
@@ -145,9 +178,6 @@ async def score(request: Request, files: list[UploadFile] = File(...)):
         by_case.setdefault(case, []).extend(frames)
     for c, fr in by_case.items():
         if len(fr) > MAX_FRAMES: raise HTTPException(413, f"{c}: {len(fr)} frames, at most {MAX_FRAMES} per structure")
-    out = {}
-    for c, k in KEY.items():
-        fr = by_case.get(c, [])
-        out[c] = dict(frames=len(fr), found=len(score_case(c, fr, t0 + MAX_SECONDS)) if fr else 0, total=k["total"])
+    out = await run_in_threadpool(score_all, by_case)
     out["_meta"] = dict(cutoff_angstrom=CUTOFF, key=KEY_ID, seconds=round(time.time() - t0, 2), problems=problems)
     return out

@@ -7,6 +7,6 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY saddlebench /app/saddlebench
 COPY server/app.py /app/app.py
 USER user
-ENV PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 SB_MAX_TOTAL_MB=60 SB_MAX_FILE_MB=30
+ENV PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 SB_MAX_TOTAL_MB=60 SB_MAX_FILE_MB=30 SB_MAX_SECONDS=300
 EXPOSE 7860
 CMD ["sh", "-c", "exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]
