@@ -6,8 +6,8 @@ The answer key (reference saddles) stays on the server. It is read at start-up f
 Key format = the site's preview key: {case: {numbers, cell, pbc, refs: [{b, p (base64 float32 positions), g}]}}.
 Refs with the same g (symmetric copies and twins of one saddle) count once: finding any of them finds the group. Without g every ref counts. e0 = energy of the starting minimum, used for the twin rule.
 
-Matching is saddlebench's own: BatchedAnchorFilter (exact necessary condition, never drops a match) + core_drift_maxdev
-on prepared geometries, cutoff 0.20 A. A group counts once however many uploaded frames match it.
+Matching is saddlebench's own core_drift_maxdev, cutoff 0.20 A. Fingerprints computed once per reference saddle first rule out
+almost every pair (a necessary condition, so no match is ever dropped); see fingerprint(). A group counts once however many uploaded frames match it.
 Twin rule: a frame that matches no reference saddle at 0.20 A still finds the closest one within 0.50 A whose barrier is within 5 meV
 (barrier = energy= in the uploaded file minus e0). Frames without an energy get the 0.20 A test only.
 
@@ -23,7 +23,8 @@ from ase.io import read
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from saddlebench.matching.geometry import BatchedAnchorFilter, core_drift_maxdev_prepared, prepare_array_geometry, prepare_geometry
+from saddlebench.matching.geometry import core_drift_maxdev_prepared, prepare_array_geometry, prepare_geometry
+from scipy.spatial.distance import cdist
 
 CUTOFF = 0.20
 TWIN_CUTOFF, TWIN_EV = 0.50, 0.005
@@ -34,6 +35,16 @@ MAX_FRAMES = int(os.environ.get("SB_MAX_FRAMES_PER_STRUCTURE", 5000))
 RATE = int(os.environ.get("SB_REQUESTS_PER_MINUTE", 6))           # per client address
 MAX_SECONDS = float(os.environ.get("SB_MAX_SECONDS", 120))        # matching time per request (guards against pathological uploads)
 CELL_TOL = 0.05
+
+
+def fingerprint(k, X):
+    """(frames, atoms - 1, 6): where each atom sits relative to atom 0, written so that periodic copies give the same numbers.
+    No number differs between two geometries by more than the shortest distance between the two relative positions. In a match within t
+    every atom moves at most t, so relative positions differ by at most 2 t: any number further apart than that rules the pair out."""
+    rel = np.asarray(X, float); rel = rel[:, 1:] - rel[:, :1]
+    if not all(k["pbc"]): raise ValueError("the fingerprint needs a fully periodic cell")
+    inv = np.linalg.inv(k["cell"]); scale = 1 / (2 * np.pi * np.linalg.norm(inv, axis=0)); a = 2 * np.pi * (rel @ inv)
+    return np.concatenate([np.cos(a) * scale, np.sin(a) * scale], axis=2)
 
 
 def load_key():
@@ -49,8 +60,12 @@ def load_key():
         geo = lambda pos, nums=[int(x) for x in k["numbers"]], cl=cell.tolist(), pb=pbc: dict(   # bound now, not at call time
             numbers=nums, positions_angstrom=pos, cell_angstrom=cl, pbc=pb, fixed_indices=[], constraints_known=True)
         refs = [geo(np.frombuffer(base64.b64decode(r["p"]), "<f4").reshape(n, 3).astype(float).tolist()) for r in k["refs"]]
-        key[case] = dict(e0=k.get("e0"), barrier=[r["b"] for r in k["refs"]], group=[r.get("g", i) for i, r in enumerate(k["refs"])], total=len({r.get("g", i) for i, r in enumerate(k["refs"])}), numbers=np.asarray(k["numbers"]), cell=cell, pbc=pbc, geo=geo, refs=[prepare_geometry(r) for r in refs],
-                         filter=BatchedAnchorFilter(refs, geometry_of=lambda x: x, all_atoms=True) if refs else None)
+        key[case] = dict(e0=k.get("e0"), barrier=[r["b"] for r in k["refs"]], group=[r.get("g", i) for i, r in enumerate(k["refs"])], total=len({r.get("g", i) for i, r in enumerate(k["refs"])}), numbers=np.asarray(k["numbers"]), cell=cell, pbc=pbc, geo=geo, refs=[prepare_geometry(r) for r in refs])
+        if refs:
+            k = key[case]; k["group"] = np.array(k["group"]); k["barrier"] = np.array(k["barrier"], float)
+            fp = fingerprint(k, np.array([r["positions_angstrom"] for r in refs]))
+            k["order"] = np.argsort(-fp.std(axis=0).sum(1))        # atoms that differ most between saddles first: they rule out most pairs
+            k["fp"] = fp[:, k["order"]]
     return key
 
 
@@ -116,26 +131,34 @@ def energy_of(a):
     return e if np.isfinite(e) else None
 
 
-def score_case(case, frames, deadline=float("inf")):
+def score_case(case, frames, deadline=float("inf"), chunk=256, few=8):
     """Groups found by these frames."""
     k = KEY[case]; found = set()
-    if not k["refs"]: return found
-    for a in frames:
-        q = k["geo"](a.positions)
-        e = energy_of(a) if k["e0"] is not None else None
-        low = k["filter"].lower_bounds(q, TWIN_CUTOFF)              # never above the true distance, so nothing can be missed
-        cand = np.flatnonzero(low <= CUTOFF)
-        near = [] if e is None else [j for j in np.flatnonzero(low <= TWIN_CUTOFF) if abs(e - k["e0"] - k["barrier"][j]) <= TWIN_EV]
-        if all(k["group"][j] in found for j in cand) and all(k["group"][j] in found for j in near): continue   # nothing new possible
-        if time.time() > deadline: raise HTTPException(413, f"scoring took longer than {MAX_SECONDS:g} s; upload fewer frames")
-        pq = prepare_array_geometry({**q, "cell_angstrom": k["cell"]})
-        matched = False
-        for j in cand:
-            if matched and k["group"][j] in found: continue
-            if core_drift_maxdev_prepared(k["refs"][j], pq) <= CUTOFF: found.add(k["group"][j]); matched = True
-        if matched or not near: continue
-        d, j = min((core_drift_maxdev_prepared(k["refs"][j], pq), int(j)) for j in near)
-        if d <= TWIN_CUTOFF: found.add(k["group"][j])
+    if not len(k["refs"]): return found
+    group, m = k["group"], len(k["refs"]); done = np.zeros(m, bool)     # done = its group is already found
+    for lo in range(0, len(frames), chunk):
+        part = frames[lo:lo + chunk]; X = np.array([a.positions for a in part]); fp = fingerprint(k, X)[:, k["order"]]
+        e = [energy_of(a) if k["e0"] is not None else None for a in part]
+        barrier = np.array([np.nan if x is None else x - k["e0"] for x in e])
+        low = cdist(fp[:, :few].reshape(len(part), -1), k["fp"][:, :few].reshape(m, -1), "chebyshev")
+        twin = np.abs(barrier[:, None] - k["barrier"]) <= TWIN_EV       # False without an energy
+        f, r = np.nonzero(low <= np.where(twin, 2 * TWIN_CUTOFF, 2 * CUTOFF) + 1e-6)
+        keep = np.zeros(len(part), bool); keep[f[~done[r]]] = True; ok = keep[f]; f, r = f[ok], r[ok]      # frames that could add something
+        full = np.array([np.abs(fp[i] - k["fp"][j]).max() for i, j in zip(f, r)])                           # all atoms
+        for i in np.unique(f):
+            mine = f == i; js, d = r[mine], full[mine]
+            cand = js[d <= 2 * CUTOFF + 1e-6]; near = js[(d <= 2 * TWIN_CUTOFF + 1e-6) & twin[i, js]]
+            if done[cand].all() and done[near].all(): continue          # nothing new possible
+            if time.time() > deadline: raise HTTPException(413, f"scoring took longer than {MAX_SECONDS:g} s; upload fewer frames")
+            pq = prepare_array_geometry({**k["geo"](X[i]), "cell_angstrom": k["cell"]}); dist = {}
+            def dev(j):
+                if j not in dist: dist[j] = core_drift_maxdev_prepared(k["refs"][j], pq)
+                return dist[j]
+            hit = [j for j in cand if not done[j] and dev(j) <= CUTOFF]
+            if not hit and not done[near].all() and not any(dev(j) <= CUTOFF for j in cand):
+                x, j = min((dev(j), j) for j in near)
+                if x <= TWIN_CUTOFF: hit = [j]
+            if hit: found.update(group[hit].tolist()); done = np.isin(group, list(found))
     return found
 
 
