@@ -9,6 +9,7 @@
   --good: #1f8a5b;
   --warn: #a4511a;
   --warn-soft: #fdf1e7;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;   /* compared methods, in a fixed order that colour-blind readers can tell apart */
   --radius: 10px;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
@@ -99,13 +100,11 @@ nav a:hover { color: var(--ink); text-decoration: none; }
 .board tr.pending td { color: var(--muted); }
 .res-table .case { color: var(--muted); font-size: 12.5px; font-family: var(--mono); margin-left: 6px; }
 .res-table tr.none td { color: var(--muted); }
-.bar-col { width: 34%; }
+.bar-col { width: 52%; }
 .bar { display: flex; align-items: center; gap: 10px; }
 .bar .track { flex: 1; height: 8px; background: var(--bg-alt); border-radius: 99px; overflow: hidden; }
 .bar .fill { height: 100%; background: var(--accent); border-radius: 99px; }
 .bar .pct { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
-.bar .track { position: relative; overflow: visible; }
-.bar .mine { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1.5px; background: var(--ink); border-radius: 2px; }
 .sec.alt .bar .track { background: var(--line); }
 .board tr.pick { cursor: pointer; }
 .board tr.pick:hover td { background: var(--accent-soft); }
@@ -116,6 +115,34 @@ nav a:hover { color: var(--ink); text-decoration: none; }
 .all-methods { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14.5px; cursor: pointer; }
 .all-methods input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .all-count { color: var(--muted); }
+.board .cmp { width: 34px; padding-right: 0; }
+.board .cmp-box { width: 16px; height: 16px; margin: 0; display: block; cursor: pointer; }
+.struct-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin: 34px 0 14px; }
+.struct-top .sec-title { margin: 0 6px 0 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.seg button { border: 0; background: none; padding: 6px 13px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.heat-wrap { overflow-x: auto; }
+.heat { border-collapse: separate; border-spacing: 2px; font-size: 12.5px; width: 100%; }
+.heat th { font-weight: 400; text-align: left; }
+.heat tbody td, .heat .tofind td { min-width: 34px; height: 30px; text-align: center; font-variant-numeric: tabular-nums; border-radius: 4px; }
+.heat tbody td { background: #fff; color: var(--ink); }
+.heat tbody td.lt { color: #fff; }
+.heat .tofind td, .heat .tofind th { color: var(--muted); height: 24px; }
+.heat .gap { border-left: 10px solid transparent; background-clip: padding-box; }
+.heat .grp { font-size: 12.5px; font-weight: 600; color: var(--muted); padding-bottom: 6px; }
+.heat .col { height: 190px; vertical-align: bottom; padding: 0 0 6px; }
+.heat .col > span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; margin: 0 auto; line-height: 1.2; width: 100%; }
+.heat tbody tr { cursor: pointer; }
+.heat tbody th { padding: 0 10px 0 0; max-width: 250px; line-height: 1.25; }
+.heat .pick-btn { background: none; border: 0; padding: 0; font: inherit; font-size: 13.5px; color: inherit; cursor: pointer; text-align: left; }
+.heat tbody tr:hover .pick-btn { color: var(--accent); text-decoration: underline; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; margin-bottom: 8px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; }
+.bar .num-of { width: 64px; text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.res-table .bar { line-height: 1.35; }
+.tip { position: fixed; z-index: 20; pointer-events: none; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(20,25,35,.14); padding: 8px 12px; font-size: 13px; line-height: 1.45; max-width: 320px; }
 .board .set-btn { margin-left: 12px; background: #fff; border: 1px solid var(--line); border-radius: 99px; padding: 1px 10px; font: inherit; font-size: 12.5px; color: var(--accent); cursor: pointer; }
 .board .set-btn:hover, .board .set-btn[aria-expanded="true"] { border-color: var(--accent); }
 .board tr.set td { background: #fff; padding: 18px 20px 20px; }
