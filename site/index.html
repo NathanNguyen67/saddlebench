@@ -74,6 +74,7 @@ ase.io.write("case0001.xyz", saddles)</pre>
   <div class="wrap">
     <h2 class="sec-title">Scoreboard</h2>
     <p class="sec-lead">Average fraction of the known saddles found within 50,000 force calls per structure. Click a method to see what it found in each structure, or tick several to compare them.</p>
+    <div class="group-bar"></div>
     <label class="all-methods"><input type="checkbox" class="all-toggle"> Show all methods <span class="all-count"></span></label>
     <table class="board">
       <thead><tr><th class="cmp"></th><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Rate coverage</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>
@@ -88,6 +89,7 @@ ase.io.write("case0001.xyz", saddles)</pre>
   <div class="wrap">
     <h2 class="sec-title">The 20 structures</h2>
     <p class="sec-lead">Batteries, solid electrolytes, oxides and metal surfaces with adsorbates. Most come from published studies of a reaction.</p>
+    <div class="group-bar"></div>
     <div class="grid" id="grid"></div>
   </div>
 </section>
@@ -129,13 +131,14 @@ ase.io.write("case0001.xyz", saddles)</pre>
       <button class="btn" id="csv">Download results (.csv)</button>
     </div>
     <div class="res-head">
-      <div class="res-label">Your score</div>
+      <div class="res-label" id="res-label">Your score</div>
       <div class="res-big" id="res-big">0%</div>
       <div class="res-sub" id="res-sub"></div>
     </div>
     <div class="issues" id="issues" hidden></div>
 
     <h2 class="sec-title small">Scoreboard</h2>
+    <div class="group-bar"></div>
     <label class="all-methods"><input type="checkbox" class="all-toggle"> Show all methods <span class="all-count"></span></label>
     <table class="board">
       <thead><tr><th class="cmp"></th><th class="rank">#</th><th>Method</th><th class="r">Score</th><th class="r">Rate coverage</th><th class="r">Saddles found</th><th class="r">Structures</th></tr></thead>

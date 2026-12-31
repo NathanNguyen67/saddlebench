@@ -122,6 +122,9 @@ nav a:hover { color: var(--ink); text-decoration: none; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
 .seg button { border: 0; background: none; padding: 6px 13px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
+.group-bar { margin: 0 0 14px; }
+.groups { flex-wrap: wrap; }
+.groups .n { font-size: 12.5px; opacity: .75; }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .heat-wrap { overflow-x: auto; }
 .heat { border-collapse: separate; border-spacing: 2px; font-size: 12.5px; width: 100%; }

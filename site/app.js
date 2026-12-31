@@ -16,10 +16,26 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("en-US");
 const plain = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
 
+/* ---------- which structures count: all of them, or the chosen groups ---------- */
+const GROUPS = [["battery", "Batteries"], ["bulk", "Other bulk"], ["oxide", "Oxide surfaces"], ["metal", "Metal catalysts"]];
+let chosen = [];                              // chosen: group ids; empty = all structures
+const inUse = (s) => !chosen.length || chosen.includes(s.group);
+const used = () => S.filter(inUse);
+const groupBar = () => `<div class="seg groups" role="group" aria-label="Structures">${[["", "All", S.length]].concat(GROUPS.map(([k, t]) => [k, t, S.filter((s) => s.group === k).length])).map(([k, t, n]) =>
+  `<button data-group="${k}" aria-pressed="${k ? chosen.includes(k) : !chosen.length}">${t} <span class="n">${n}</span></button>`).join("")}</div>`;
+function chooseGroup(e) {
+  const b = e.target.closest("[data-group]"); if (!b) return;
+  const k = b.dataset.group, box = e.currentTarget;
+  chosen = !k ? [] : chosen.includes(k) ? chosen.filter((x) => x !== k) : chosen.concat(k);
+  if (chosen.length === GROUPS.length) chosen = [];
+  hideTip(); renderGrid(); renderBoards(); renderHead();
+  box.querySelector(`[data-group="${k}"]`)?.focus({ preventScroll: true });
+}
+
 /* ---------- structure cards ---------- */
 function renderGrid() {
   $("n-ref").textContent = fmt(S.reduce((a, s) => a + s.references, 0));
-  $("grid").innerHTML = S.map((s) => `
+  $("grid").innerHTML = used().map((s) => `
     <article class="card">
       <div class="pic">${s.svg}</div>
       <div class="body">
@@ -342,13 +358,19 @@ let yours = null, open = null, all = false;   // open: whose settings are shown;
 let picked = BASE.length ? [BASE[0].id] : [], view = "all", metric = "found";   // picked: up to MAX_PICK methods shown as bars; view: "all" (heatmap) or "picked" (bars)
 const MAX_PICK = 4, slot = {};                // slot: the colour a picked method keeps while it is picked
 const RAMP = ["#cce3fd", "#b6d5f8", "#9dc8f7", "#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"];
-const methods = () => (yours ? [yours] : []).concat(BASE.filter((b) => all || !b.more)).sort((x, y) => y.score - x.score);
+// a method's numbers over the chosen structures
+function rescored(b) {
+  if (!chosen.length) return b;
+  const L = used(), m = (f) => L.reduce((a, s) => a + f(s), 0) / L.length;
+  return { ...b, score: m((s) => (b.by[s.case] || 0) / s.references), rate: b.rby ? m((s) => b.rby[s.case] || 0) : null, found: L.reduce((a, s) => a + (b.by[s.case] || 0), 0), n: b.sent ? L.filter((s) => b.sent.includes(s.case)).length : undefined };
+}
+const methods = () => (yours ? [yours] : []).concat(BASE.filter((b) => all || !b.more)).map(rescored).sort((x, y) => y.score - x.score);
 const share = (b, s) => metric === "rate" ? (b.rby ? b.rby[s.case] ?? null : null) : (b.by[s.case] || 0) / s.references;
 const whole = (x) => x == null ? "&ndash;" : x > 0 && x < 0.005 ? "&lt;1" : String(x < 1 ? Math.min(99, Math.round(100 * x)) : 100);
 const dl = (rows) => `<dl>${rows.map(([k, v, d]) => `<dt>${esc(k)}</dt><dd>${esc(v)}${d ? `<span class="def${d === "default" ? "" : " not"}">${d}</span>` : ""}</dd>`).join("")}</dl>`;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-// columns of the heatmap: bulk, then surfaces; each from the structure the baselines find most of to the one they find least of
-const COLS = ["bulk", "surface"].map((k) => S.filter((s) => s.kind === k).map((s) => [mean(BASE.map((b) => b.by[s.case] / s.references)), s]).sort((x, y) => y[0] - x[0]).map((x) => x[1]));
+// columns of the heatmap by group; each from the structure the baselines find most of to the one they find least of
+const COLS = GROUPS.map(([k]) => S.filter((s) => s.group === k).map((s) => [mean(BASE.map((b) => b.by[s.case] / s.references)), s]).sort((x, y) => y[0] - x[0]).map((x) => x[1]));
 function setPicked(ids) {
   const have = new Set(methods().map((b) => b.id)); picked = ids.filter((id) => have.has(id));
   if (!picked.length) picked = [methods()[0].id];
@@ -361,7 +383,7 @@ function boardRows() {
     return `<tr class="pick ${b.you ? "you" : ""} ${sel ? "sel" : ""}" data-id="${b.id}">
       <td class="cmp"><input type="checkbox" class="cmp-box" aria-label="Compare ${esc(b.method)}" ${sel ? `checked style="accent-color:var(--s${slot[b.id]})"` : picked.length >= MAX_PICK ? "disabled" : ""}></td><td class="rank">${i + 1}</td>
       <td><button class="pick-btn" aria-pressed="${sel}">${esc(b.method)}</button>${b.you ? '<span class="chip">You</span>' : `<span class="kind">${esc(b.kind)}</span>`}${b.settings ? `<button class="set-btn" aria-expanded="${!!shown}">Settings</button>` : ""}</td>
-      <td class="r">${pct(b.score)}</td><td class="r">${b.rate == null ? "&ndash;" : pct(b.rate)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? S.length} / ${S.length}</td></tr>` +
+      <td class="r">${pct(b.score)}</td><td class="r">${b.rate == null ? "&ndash;" : pct(b.rate)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? used().length} / ${used().length}</td></tr>` +
       (shown ? `<tr class="set"><td colspan="7"><div class="set-grid"><div><h4>${esc(b.method)}</h4>${dl(b.settings)}</div><div><h4>Same for every baseline</h4>${dl(window.SB_COMMON || [])}</div></div>
         ${b.zip ? `<p class="set-more"><a href="${b.zip}" download>Download the code and configuration files</a></p>` : ""}</td></tr>` : "");
   }).join("");
@@ -372,9 +394,10 @@ function heatmap() {
     const tip = `${b.method}|${plain(s.title)}|${n} of ${s.references} saddles${b.rby ? `, ${pct(b.rby[s.case] || 0)} of the rate` : ""}`;
     return `<td class="${first ? "gap" : ""}${k >= 7 ? " lt" : ""}" data-tip="${esc(tip)}" ${k >= 0 ? `style="background:${RAMP[k]}"` : ""}>${whole(x)}</td>`;
   };
-  const cols = (f) => COLS.map((c, g) => c.map((s, i) => f(s, g && !i)).join("")).join("");
+  const C = COLS.map((c, g) => [GROUPS[g][1], c.filter(inUse)]).filter(([, c]) => c.length);
+  const cols = (f) => C.map(([, c], g) => c.map((s, i) => f(s, g && !i)).join("")).join("");
   return `<div class="heat-wrap"><table class="heat"><thead>
-    <tr><td></td><th colspan="${COLS[0].length}" class="grp">Bulk</th><th colspan="${COLS[1].length}" class="grp gap">Surfaces</th></tr>
+    <tr><td></td>${C.map(([t, c], g) => `<th colspan="${c.length}" class="grp${g ? " gap" : ""}">${t}</th>`).join("")}</tr>
     <tr><td></td>${cols((s, g) => `<th scope="col" class="col${g ? " gap" : ""}"><span>${s.title}</span></th>`)}</tr>
     <tr class="tofind"><th scope="row">Saddles to find</th>${cols((s, g) => `<td class="${g ? "gap" : ""}">${s.references}</td>`)}</tr></thead>
     <tbody>${methods().map((b) => `<tr class="pick ${picked.includes(b.id) && view === "picked" ? "sel" : ""}" data-id="${b.id}"><th scope="row"><button class="pick-btn">${esc(b.method)}</button></th>${cols((s, g) => cell(b, s, g))}</tr>`).join("")}</tbody></table></div>
@@ -383,13 +406,13 @@ function heatmap() {
 function bars() {
   const P = methods().filter((b) => picked.includes(b.id));
   const legend = `<div class="legend">${P.map((b) => `<span><i style="background:var(--s${slot[b.id]})"></i>${esc(b.method)}</span>`).join("")}</div>`;
-  const rows = COLS.flat().map((s) => `<tr><td>${s.title}<span class="case">${s.case}</span></td><td class="r">${s.references}</td><td>${P.map((b) => {
+  const rows = COLS.flat().filter(inUse).map((s) => `<tr><td>${s.title}<span class="case">${s.case}</span></td><td class="r">${s.references}</td><td>${P.map((b) => {
     const x = share(b, s), n = b.by[s.case] || 0;
     return `<div class="bar" data-tip="${esc(`${b.method}|${plain(s.title)}|${n} of ${s.references} saddles${b.rby ? `, ${pct(b.rby[s.case] || 0)} of the rate` : ""}`)}"><div class="track"><div class="fill" style="width:${(100 * (x || 0)).toFixed(1)}%;background:var(--s${slot[b.id]})"></div></div><span class="num-of">${metric === "rate" ? "" : `${n} / ${s.references}`}</span><span class="pct">${whole(x)}${x == null ? "" : "%"}</span></div>`;
   }).join("")}</td></tr>`).join("");
   const y = P.find((b) => b.you);
   return `${legend}<table class="res-table"><thead><tr><th>Structure</th><th class="r">To find</th><th class="bar-col">${metric === "rate" ? "Rate coverage" : "Saddles found"}</th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="note">Tick up to ${MAX_PICK} methods in the scoreboard to compare them here.${y && y.n < S.length ? " Structures you did not submit count as nothing found." : ""}</p>`;
+    <p class="note">Tick up to ${MAX_PICK} methods in the scoreboard to compare them here.${y && y.n < used().length ? " Structures you did not submit count as nothing found." : ""}</p>`;
 }
 function renderBoards() {
   setPicked(picked);
@@ -398,7 +421,8 @@ function renderBoards() {
   const rows = boardRows();
   for (const t of ["board-body", "home-board"]) $(t).innerHTML = rows;
   for (const t of ["res-struct", "home-struct"]) $(t).innerHTML = box;
-  for (const t of ["board-note", "home-note"]) $(t).textContent = "Score is the average over the 20 structures, so each structure counts the same however many saddles it has. Rate coverage is the share of the total reaction rate at 423 K that the found saddles carry, averaged the same way. Score differences below about 5 points are within the noise.";
+  for (const t of ["board-note", "home-note"]) $(t).textContent = `Score is the average over the ${used().length} structures${chosen.length ? " chosen" : ""}, so each structure counts the same however many saddles it has. Rate coverage is the share of the total reaction rate at 423 K that the found saddles carry, averaged the same way. Score differences below about 5 points are within the noise${chosen.length ? ", and with fewer structures the noise is larger" : ""}.`;
+  for (const t of document.querySelectorAll(".group-bar")) t.innerHTML = groupBar();
 }
 function toggleAll(e) {
   all = e.target.checked; for (const t of document.querySelectorAll(".all-toggle")) t.checked = all;
@@ -428,18 +452,20 @@ function showTip(e) {
   tipBox.innerHTML = t.dataset.tip.split("|").map((x, i) => i ? `<div>${esc(x)}</div>` : `<b>${esc(x)}</b>`).join(""); tipBox.hidden = false;
   tipBox.style.left = Math.min(e.clientX + 14, innerWidth - tipBox.offsetWidth - 8) + "px"; tipBox.style.top = (e.clientY + 18 + tipBox.offsetHeight > innerHeight ? e.clientY - tipBox.offsetHeight - 10 : e.clientY + 18) + "px";
 }
+function renderHead() {                       // the big number on the results page, over the chosen structures
+  if (!lastRows.length) return;
+  const rows = lastRows.filter((r) => inUse(r.s) && r.total > 0), sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+  $("res-label").textContent = "Your score" + (chosen.length ? `: ${GROUPS.filter(([k]) => chosen.includes(k)).map((g) => g[1].toLowerCase()).join(", ")}` : "");
+  $("res-big").textContent = pct(mean(rows.map((r) => r.found / r.total)));
+  $("res-sub").textContent = `${fmt(sum("found"))} of ${fmt(sum("total"))} saddles found · ${rows.filter((r) => r.frames).length} of ${rows.length} structures submitted`;
+}
 function showResults(rows) {
-  lastRows = rows;
-  const scored = rows.filter((r) => r.total > 0);
-  const avg = mean(scored.map((r) => r.found / r.total));
-  const found = rows.reduce((a, r) => a + r.found, 0), total = rows.reduce((a, r) => a + r.total, 0);
-  const sent = rows.filter((r) => r.frames).length;
-  $("res-big").textContent = pct(avg);
-  $("res-sub").textContent = `${fmt(found)} of ${fmt(total)} saddles found · ${sent} of ${rows.length} structures submitted`;
+  lastRows = rows; renderHead();
+  const found = rows.reduce((a, r) => a + r.found, 0), sent = rows.filter((r) => r.frames), avg = mean(rows.filter((r) => r.total > 0).map((r) => r.found / r.total));
   const bad = entries.filter((e) => e.error);
   $("issues").hidden = !bad.length;
   $("issues").innerHTML = bad.length ? `<b>${bad.length} file${bad.length === 1 ? " was" : "s were"} not scored</b><ul>${bad.map((e) => `<li><code>${esc(e.name.split("/").pop())}</code> ${esc(e.error)}</li>`).join("")}</ul>` : "";
-  yours = { id: "you", method: "Your submission", you: true, score: avg, rate: rows.every((r) => r.rate != null) ? rows.reduce((a, r) => a + r.rate, 0) / rows.length : null, found, n: sent, by: Object.fromEntries(rows.map((r) => [r.s.case, r.found])), rby: rows.every((r) => r.rate != null) ? Object.fromEntries(rows.map((r) => [r.s.case, r.rate])) : null };
+  yours = { id: "you", method: "Your submission", you: true, score: avg, rate: rows.every((r) => r.rate != null) ? rows.reduce((a, r) => a + r.rate, 0) / rows.length : null, found, n: sent.length, sent: sent.map((r) => r.s.case), by: Object.fromEntries(rows.map((r) => [r.s.case, r.found])), rby: rows.every((r) => r.rate != null) ? Object.fromEntries(rows.map((r) => [r.s.case, r.rate])) : null };
   picked = ["you"]; view = "picked"; open = null; renderBoards();
   showView("results", true);
 }
@@ -454,6 +480,7 @@ function csv() {
 renderGrid(); renderBoards();
 for (const t of ["board-body", "home-board", "res-struct", "home-struct"]) $(t).addEventListener("click", choose);
 for (const t of ["res-struct", "home-struct"]) { $(t).addEventListener("pointermove", showTip); $(t).addEventListener("pointerleave", hideTip); }
+for (const t of document.querySelectorAll(".group-bar")) t.addEventListener("click", chooseGroup);
 for (const t of document.querySelectorAll(".all-toggle")) { t.checked = false; t.addEventListener("change", toggleAll); }
 for (const t of document.querySelectorAll(".all-count")) t.textContent = `(${BASE.length})`;
 wake(); // start the scoring server while the visitor reads
