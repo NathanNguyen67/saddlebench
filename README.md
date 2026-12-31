@@ -1,99 +1,91 @@
-# SaddleBench UMA
+# SaddleBench
 
-A benchmark for saddle-point searches on Meta's UMA potential. Each case is a seed minimum with a reference set: every
-first-order saddle connected to that seed with a barrier below 1.0 eV. The reference comes from two independent search
-campaigns per seed (Sella PRFO and a TS-BFGS dimer, each with SaddleMotif), each run until 100 consecutive random
-searches found no new seed-connected reaction; every saddle was then reconverged and reconnected on UMA-S-1.2 and put
-through one rule set. You run your search from the seed, and SaddleBench reports how many reference saddles your
-predicted geometries recover. Scoring runs locally on CPU.
+**How many saddle points can your method find?** SaddleBench is a benchmark for saddle-point search methods on Meta's UMA
+potential. You start from 20 energy minima of real materials and surfaces, search with a fixed budget of force calls, and
+get back how many of the known low-barrier saddles you found.
 
-## Install
+**[Website: download the minima, upload your saddles, see the scoreboard](https://nathannguyen67.github.io/saddlebench/)**
 
-```sh
-git clone https://github.com/NathanNguyen67/saddlebench.git
-cd saddlebench
-python3.11 -m venv .venv && . .venv/bin/activate
-python -m pip install "numpy==1.26.4" "scipy==1.13.1" "pyarrow==21.0.0" "ase==3.29.0" "huggingface_hub==2.4.0" .
-export OPENBLAS_NUM_THREADS=1 HF_HUB_DISABLE_XET=1
+| | |
+|---|---|
+| Starting minima | 20 (batteries, solid electrolytes, oxides, metal surfaces with adsorbates) |
+| Saddles to find | 952, each connected to its starting minimum with a barrier below 1 eV |
+| Budget | 50,000 force calls per structure |
+| Potential | UMA `uma-s-1p2` |
+
+## Take part
+
+**1. Download the minima** from the website, or
+[directly](https://nathannguyen67.github.io/saddlebench/downloads/saddlebench20_minima.zip). The zip has one extended XYZ
+file per structure, with the cell, periodic boundaries and fixed atoms, and `structures.csv` with the UMA task for each one.
+
+**2. Run your search** from each minimum. Save all the saddles you find for a structure in one file with the same name as its
+minimum:
+
+```python
+from ase.calculators.singlepoint import SinglePointCalculator
+from ase.io import read, write
+from fairchem.core import FAIRChemCalculator, pretrained_mlip
+
+predictor = pretrained_mlip.get_predict_unit("uma-s-1p2", device="cuda")
+minimum = read("saddlebench20_minima/case0001.xyz")
+calc = FAIRChemCalculator(predictor, task_name="omat")      # the task from structures.csv
+
+saddles = []
+for saddle in my_saddle_search(minimum, calc):              # your method, returning ASE Atoms
+    energy = calc.get_potential_energy(saddle)
+    saddle.calc = SinglePointCalculator(saddle, energy=energy)   # keep each saddle's own energy
+    saddles.append(saddle)
+write("case0001.xyz", saddles)
 ```
 
-Check the install with the bundled example (three frames for `case0001`: one reference saddle, the seed and a
-randomly displaced saddle). It should report recall 0.19 at 0.20 Å (4 of 21 reference groups; 1 at 0.10 Å) and one
-frame outside the reference:
+UMA needs [`fairchem-core`](https://github.com/facebookresearch/fairchem) and access to the model on
+[Hugging Face](https://huggingface.co/facebook/UMA).
+
+**3. Score.** Drop the files on the website, or send them from a terminal:
 
 ```sh
-saddlebench score --case-id case0001 --submission benchmarks/uma/quick_campaign.traj --recall-only --html quick.html
+curl -F "files=@case0001.xyz" -F "files=@case0002.xyz" https://saddlebench-scorer.onrender.com/score
 ```
 
-## Score your search
+The reply gives, for each structure, the number of frames read, saddles found (`found` of `total`) and rate coverage
+(`rate`). Files that could not be scored are listed with the reason under `_meta.problems`. The server sleeps when nobody
+uses it, so the first request can take about a minute. One upload can hold up to 60 MB, 30 MB per file and 5,000 frames per
+structure.
 
-```sh
-saddlebench cases --dataset literature                       # list confident cases
-saddlebench seed --case-id case0001 --output seed.traj       # download a seed minimum
-# ... run your saddle search from seed.traj; write one predicted saddle per frame (ASE .traj or extended XYZ),
-#     keeping the seed's atom order, cell and periodic boundary conditions ...
-saddlebench score --case-id case0001 --submission my.traj --recall-only --output my.json --html my.html
-saddlebench score --dataset literature --submission-dir predictions --recall-only --output my.csv --html my.html
-```
+## Rules
 
-For a dataset, `predictions/` holds one `CASE_ID.traj` per case. Open the HTML report in a browser: it shows your
-recall next to the baseline methods, per structure, and an explorer with every found and missed reference saddle.
+- **Search:** start from the minimum you are given and use `uma-s-1p2` with the task listed for the structure. Any method is
+  fine: single-ended, double-ended, machine learning, or a mix.
+- **Budget:** at most 50,000 energy-and-force evaluations per structure, counting every call. A full Hessian counts as
+  6*N* + 1 calls, where *N* is the number of atoms free to move, however you compute it.
+- **Submission:** one extended XYZ file per structure, one frame per saddle. Keep the atom order and the cell of the minimum.
+  A structure without a file counts as nothing found.
 
-**Matching.** A predicted frame recovers every reference saddle within 0.20 Å (core-drift maximum deviation, after
-removing rigid drift). Recall is also reported at 0.10 and 0.05 Å, and weighted by rate (exp(−E<sub>b</sub>/kT) at
-423 K, the same prefactor for every saddle), so missing the fastest escapes costs the most.
+## Scoring
 
-## Reference sets
+- **Reference saddles:** every known saddle that leads from the starting minimum to a different minimum, with a barrier below
+  1 eV on `uma-s-1p2`. Not included: saddles that are almost flat, have both barriers below 0.025 eV, shift atoms onto their
+  own periodic copies, or have a molecule that has left the surface. Symmetric copies and near-identical twins count as one
+  saddle, and finding any of them counts.
+- **Found:** one of your frames lies within 0.20 Å of the reference saddle: after removing rigid drift, no atom is further
+  than 0.20 Å from its position in the reference.
+- **Near matches:** a frame that matches nothing this way still finds the closest reference saddle if it lies within 0.50 Å
+  and its barrier agrees within 5 meV. This needs the UMA energy in your file. A frame closer to the starting minimum than to
+  the saddle only counts if its barrier agrees.
+- **Score:** the fraction of reference saddles found, averaged over the 20 structures. Frames that match nothing do not lower
+  it.
+- **Rate coverage:** the same average, with each saddle weighted by exp(−barrier / *k*<sub>B</sub>*T*) at 423 K, so missing
+  the lowest barrier costs the most. It is shown beside the score and is not used for the ranking.
 
-| `--reference` | Model | Hugging Face data |
-|---|---|---|
-| `campaign-1p2` (default) | UMA-S-1.2; two-arm campaign, Dec 17 rule set | [`traingletrain/saddlebench-uma`, branch `campaign-1p2-20261217`](https://huggingface.co/datasets/traingletrain/saddlebench-uma/tree/campaign-1p2-20261217), pinned commit `348c693` |
-| `uma-s-1p2` | UMA-S-1.2; earlier Dec 2 reference | branch `uma-s-1p2`, pinned commit `04776ed` |
-| `nitro` | UMA-S-1.2.1 (`uma-s-1p2p1`), as found by the first campaign | former `main`, pinned commit `acdac15` |
+The reference saddles are kept on the scoring server and are not published, so that nobody can tune a method to them. The
+list holds the saddles known so far; it may not be complete.
 
-The default reference has 147 seeds, 101 of them confident (both methods reached the stop rule), and 6,430 reference
-saddle groups below 1 eV. Commands score confident seeds unless you pass `--include-unconfident`.
+## This repository
 
-| Dataset | Seeds | Confident | Reference groups |
-|---|---:|---:|---:|
-| Literature (`literature` = `lit_oc20`, `lit_oc22`, `lit_bulk`, `lit_battery`; plus the Al and Pt test surfaces in `oc20`) | 45 | 36 | 2,353 |
-| `oc20` | 30 | 23 | 1,145 |
-| `oc22` | 30 | 24 | 456 |
-| `lemat` | 18 | 12 | 651 |
-| `mp20bat` | 24 | 6 | 1,825 |
-
-**Rules.** A saddle is a reference reaction when it passes all of these (details in the export's `MANIFEST.json`):
-
-1. Same minimum: within 0.2 Å and 5 meV; identical atoms may swap and symmetry copies count as the seed.
-2. Same saddle: complete-link groups at 0.2 Å; the lowest-energy member represents the group.
-3. First order: saddles that relax onto a minimum, or are second order where checked, are excluded.
-4. Connected: exactly one DoubleMin side is the seed; a stalled side, or a product above the saddle, does not count.
-5. Barrier from the seed below 1.0 eV on UMA-S-1.2.
-6. Periodic slide: a collective move whose moving atoms connect to their own periodic image is excluded.
-7. Seed: seeds where a small shake finds a lower state are removed until reseeded; `seeds.metastable` flags seeds
-   with an exit below 25 meV into a lower state.
-8. Confident: both search arms reached 100 random searches in a row with no new reaction.
-
-Every excluded saddle is kept in `reference_excluded.parquet` with its rule; removed seeds are in `removed_seeds.json`.
-
-## Baseline
-
-```sh
-saddlebench baseline --dataset all --recall-only --workers 4 --output baseline.csv --html baseline.html
-```
-
-The two campaign arms, every recorded search (random and SaddleMotif), on the 92 confident seeds that have recorded
-attempts (2,122 eligible reference groups):
-
-| Method | Searches (converged) | Groups found at 0.20 Å | Rate found (pooled) | Force calls |
-|---|---:|---:|---:|---:|
-| Sella PRFO (`sella_prfo_diag4_abs01`) | 87,337 (80,935) | 1,366 of 2,122 | 95.8% | 23.5 M |
-| TS-BFGS dimer (`tsbfgs_dimer_rot4_frot01_r23_allprobes`) | 85,806 (83,063) | 1,567 of 2,122 | 85.9% | 36.5 M |
-
-These searches built the reference, so their recall is optimistic compared with an independent method. The nine
-seeds added on Dec 14 have no recorded attempts yet. The command takes about a minute after a first-run download.
-
-## More
-
-[docs/DETAILS.md](docs/DETAILS.md) covers the eligibility and aligned-slide rules, the explorer, timing, the Nitro-only
-inputs (exact Search trajectories, SaddleMotif proposals), caching and known limitations.
+| Folder | What it holds |
+|---|---|
+| [`site/`](site) | The website, including the starting minima and the scoreboard data |
+| [`server/`](server) | The scoring server behind the Score button |
+| [`saddlebench/`](saddlebench) | The Python package with the geometry matching that the server uses |
+| [`docs/`](docs) | Notes on an [earlier, larger benchmark](docs/CAMPAIGN_REFERENCES.md) and its local command-line scorer |

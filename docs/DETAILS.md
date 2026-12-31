@@ -1,13 +1,13 @@
 # SaddleBench UMA: details
 
-The full reference for SaddleBench UMA (moved from the README on 2026-12-02; the short README covers install, scoring and the baseline).
+The full reference for SaddleBench UMA (moved from the README on 2026-12-02; [CAMPAIGN_REFERENCES.md](CAMPAIGN_REFERENCES.md) covers install, scoring and the baseline). This is the earlier, larger benchmark, not the 20 structures on the website.
 
 
 Score saddle-search trajectories against a published answer key on CPU with ASE, NumPy and PyArrow. A seed is eligible if either its actual repeat tail or its shuffled mean tail reaches 200. It uses saddle geometries to match predictions and excludes aligned-slide reference groups.
 
 ## Expected outputs
 
-Install and run commands are in the [README](../README.md).
+Install and run commands are in [CAMPAIGN_REFERENCES.md](CAMPAIGN_REFERENCES.md).
 
 The quick example should score four frames, find one of one eligible reference group at all three cutoffs, and report two unmatched frames. The baseline (default `uma-s-1p2` reference) should report **28,000 attempts**, **26,284 converged**, and **25,947 geometries scored** (each attempt's saddle reconverged on `uma-s-1p2`). It uses the 28 confident seeds in the historical 36-seed prefilled cohort. On the Nitro reference, add `--reference nitro --attempts benchmarks/uma/attempts.parquet`; that run scores **22,880 geometries** using the public group representatives. [Baseline results](../benchmarks/uma/SUMMARY.md)
 
