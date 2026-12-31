@@ -363,7 +363,7 @@ function boardRows() {
       <td><button class="pick-btn" aria-pressed="${sel}">${esc(b.method)}</button>${b.you ? '<span class="chip">You</span>' : `<span class="kind">${esc(b.kind)}</span>`}${b.settings ? `<button class="set-btn" aria-expanded="${!!shown}">Settings</button>` : ""}</td>
       <td class="r">${pct(b.score)}</td><td class="r">${b.rate == null ? "&ndash;" : pct(b.rate)}</td><td class="r">${fmt(b.found)}</td><td class="r">${b.n ?? S.length} / ${S.length}</td></tr>` +
       (shown ? `<tr class="set"><td colspan="7"><div class="set-grid"><div><h4>${esc(b.method)}</h4>${dl(b.settings)}</div><div><h4>Same for every baseline</h4>${dl(window.SB_COMMON || [])}</div></div>
-        <p class="set-more">Code and full configuration files: coming later.</p></td></tr>` : "");
+        ${b.zip ? `<p class="set-more"><a href="${b.zip}" download>Download the code and configuration files</a></p>` : ""}</td></tr>` : "");
   }).join("");
 }
 function heatmap() {
