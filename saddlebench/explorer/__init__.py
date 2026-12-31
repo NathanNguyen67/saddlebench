@@ -92,7 +92,7 @@ def _fetch(record, *, revision, directory):
         return
     if HF_HUB_OFFLINE:
         raise FileNotFoundError(f"Explorer payload missing from the offline cache: {output.name}")
-    url = f"https://raw.githubusercontent.com/NathanNguyen67/saddlebench/{revision}/{record['path']}"
+    url = f"https://raw.githubusercontent.com/henkelmangroup/saddlebench/{revision}/{record['path']}"
     for attempt in range(3):
         temp = None
         try:

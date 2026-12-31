@@ -29,7 +29,7 @@ def cache_proposals(record, *, revision, directory):
     if HF_HUB_OFFLINE:
         raise FileNotFoundError(f"SaddleMotif proposal missing from the offline cache: {name}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    base = f"https://raw.githubusercontent.com/NathanNguyen67/saddlebench/{revision}"
+    base = f"https://raw.githubusercontent.com/henkelmangroup/saddlebench/{revision}"
     parts = record.get("parts", [f"{name}.gz"])
     for attempt in range(3):
         temp = None

@@ -1,7 +1,7 @@
 # Campaign references and the local scorer (December 2026)
 
 > This describes an earlier, larger benchmark with other rules. It is not the 20-structure benchmark on the
-> [website](https://nathannguyen67.github.io/saddlebench/); see the [README](../README.md) for that one.
+> [website](https://henkelmangroup.github.io/saddlebench/); see the [README](../README.md) for that one.
 > Its reference data is in a Hugging Face dataset that is currently private, so the commands that download data only work with
 > access to it.
 
@@ -15,7 +15,7 @@ predicted geometries recover. Scoring runs locally on CPU.
 ## Install
 
 ```sh
-git clone https://github.com/NathanNguyen67/saddlebench.git
+git clone https://github.com/henkelmangroup/saddlebench.git
 cd saddlebench
 python3.11 -m venv .venv && . .venv/bin/activate
 python -m pip install "numpy==1.26.4" "scipy==1.13.1" "pyarrow==21.0.0" "ase==3.29.0" "huggingface_hub==2.4.0" .

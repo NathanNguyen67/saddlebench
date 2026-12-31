@@ -4,7 +4,7 @@
 potential. You start from 20 energy minima of real materials and surfaces, search with a fixed budget of force calls, and
 get back how many of the known low-barrier saddles you found.
 
-**[Website: download the minima, upload your saddles, see the scoreboard](https://nathannguyen67.github.io/saddlebench/)**
+**[Website: download the minima, upload your saddles, see the scoreboard](https://henkelmangroup.github.io/saddlebench/)**
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ get back how many of the known low-barrier saddles you found.
 ## Take part
 
 **1. Download the minima** from the website, or
-[directly](https://nathannguyen67.github.io/saddlebench/downloads/saddlebench20_minima.zip). The zip has one extended XYZ
+[directly](https://henkelmangroup.github.io/saddlebench/downloads/saddlebench20_minima.zip). The zip has one extended XYZ
 file per structure, with the cell, periodic boundaries and fixed atoms, and `structures.csv` with the UMA task for each one.
 
 **2. Run your search** from each minimum. Save all the saddles you find for a structure in one file with the same name as its

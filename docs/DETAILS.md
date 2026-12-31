@@ -129,4 +129,4 @@ SaddleBench downloads only the structure trajectories used by the command and ve
 
 Campaign DoubleMin endpoints are unverified. At the production 0.25 Å push, LBFGS sometimes stopped at a neighboring first-order saddle. Near-degenerate or symmetry-equivalent minima can also have different identities, so a saddle can connect to a nearby minimum and remain outside the published seed-specific reference.
 
-The earlier reference formats are available through `coverage-score`, `legacy-score`, `provisional-score`, and `render`. [Previous release instructions](https://github.com/NathanNguyen67/saddlebench/blob/afa190746a5acc97e732219812cd7a2485161625/README.md)
+The earlier reference formats are available through `coverage-score`, `legacy-score`, `provisional-score`, and `render`. [Previous release instructions](https://github.com/henkelmangroup/saddlebench/blob/afa190746a5acc97e732219812cd7a2485161625/README.md)
